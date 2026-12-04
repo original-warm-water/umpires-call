@@ -21,7 +21,8 @@
     <button id="bowl-btn">Bowl again</button>
   </main>
 
-  <!-- Load the script last, so the canvas above already exists when it runs -->
-  <script src="render.js"></script>
+  <!-- Load the scripts last, so the canvas above already exists when it runs -->
+  <script src="physics.js"></script>   <!-- the ball maths: must load first -->
+  <script src="render.js"></script>    <!-- the drawing, uses physics.js -->
 </body>
 </html>

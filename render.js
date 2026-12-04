@@ -1,4 +1,4 @@
-// render.js — what the umpire sees: standing just behind the bowler's stumps,
+// render.js — DRAWING ONLY. What the umpire sees: standing just behind the bowler's stumps,
 // looking down the pitch at the batter, with the ball travelling at real speed.
 //
 // Big idea 1: we think in REAL-WORLD METRES in 3D, and only turn that into
@@ -11,24 +11,16 @@
 // Big idea 2: perspective. Things further away look smaller:
 //   screen position = real position / distance from the eye
 //
-// Big idea 3: real time. The ball's position comes from the real number of
-// seconds since release, so 140 km/h takes exactly as long as in a real match.
+// Big idea 3: real time. The ball's position comes from physics.js, using the
+// real number of seconds since release, so 140 km/h takes exactly as long as in a real match.
 //
 // Big idea 4: the stadium never moves, so we paint it ONCE per delivery onto a
 // hidden "background" canvas. Each frame we just copy that picture and draw the
 // ball on top. Much faster than redrawing thousands of crowd dots 60 times a second.
 
-// ---------- 1. Real-world sizes, in metres ----------
-const PITCH_LENGTH = 20.12;      // stumps to stumps
-const PITCH_HALF_WIDTH = 1.52;   // the pitch is 3.05 m wide
-const CREASE_GAP = 1.22;         // popping crease is 1.22 m in front of the stumps
-const STUMP_HEIGHT = 0.711;      // 28 inches
-const STUMP_THICKNESS = 0.0381;  // 1.5 inches, the maximum allowed
-// The whole wicket is 22.86 cm (9 inches) wide from outside edge to outside edge,
-// so the centres of the outer stumps are (22.86 - 3.81) / 2 = 9.525 cm from the middle one
-const STUMP_SPACING = 0.09525;
-const BALL_RADIUS = 0.036;       // a cricket ball is about 7.2 cm across
-const GRAVITY = 9.81;            // metres per second per second, pulling down
+// ---------- 1. Real-world sizes ----------
+// The pitch, stump and ball sizes (PITCH_LENGTH, STUMP_HEIGHT, BALL_RADIUS...)
+// and GRAVITY live in physics.js, which index.html loads before this file.
 
 // ---------- 2. The camera = the umpire's eyes ----------
 // Where a real umpire stands: in line with the stumps, 3–4 m behind them
@@ -56,29 +48,10 @@ function shadowOf(x, y, z) {
   return project(x + SUN.dx * SUN.length * y, 0, z + SUN.dz * SUN.length * y);
 }
 
-// ---------- 3. Random numbers ----------
-// For each delivery we want different random numbers every time: Math.random().
-function randomBetween(min, max) {
-  return min + Math.random() * (max - min);
-}
-function chance(probability) {
-  return Math.random() < probability;
-}
-
+// ---------- 3. Random numbers for the scenery ----------
 // For the SCENERY (crowd, clouds, pitch texture) we want the SAME "random" picture
-// every time, or the crowd would reshuffle on every ball. A seeded generator does
-// that: same seed in → same sequence of numbers out. (Day 5 will use this same
-// trick with today's date as the seed, so everyone gets the same 5 balls.)
-// This one is a well-known tiny generator called mulberry32. You don't need to
-// understand the bit-twiddling: it just scrambles a number into a new one.
-function makeRandom(seed) {
-  return function () {
-    seed = (seed + 0x6D2B79F5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;   // a number from 0 to 1
-  };
-}
+// every time, or the crowd would reshuffle on every ball. So we use the seeded
+// makeRandom() from physics.js: same seed in → same numbers out.
 let sceneryRandom = makeRandom(1);
 function sceneryBetween(min, max) {
   return min + sceneryRandom() * (max - min);
@@ -834,95 +807,32 @@ function renderBackground() {
   pen = ctx;
 }
 
-// ---------- 11. Making a random delivery ----------
-function newDelivery() {
-  // --- Who's batting and bowling? ---
-  const rightHanded = chance(0.7);        // most batters are right-handed
-  const rightArm = chance(0.75);          // most bowlers bowl right-arm
-  const overWicket = chance(0.7);         // "over" is more common than "around"
-
-  // Where is the bowling hand at release, seen from behind the stumps?
-  // Right-arm OVER the wicket: arm right next to the stumps, just to the LEFT.
-  // AROUND the wicket: the bowler runs in on the other side, so the hand is
-  // further out on the RIGHT. Left-arm is the mirror image.
-  const armSide = rightArm ? -1 : 1;
-  const releaseX = overWicket
-    ? armSide * randomBetween(0.2, 0.45)
-    : -armSide * randomBetween(0.6, 0.9);
-
-  // --- The delivery ---
-  const speedKmh = randomBetween(120, 145);       // release speed, like a speed gun
-  const releaseY = randomBetween(2.0, 2.3);       // hand height
-  const releaseZ = CREASE_GAP;                    // released over the popping crease
-  const lengthFromBatter = randomBetween(1.5, 7); // where it pitches: 1.5 = full, 7 = short
-  const pitchZ = PITCH_LENGTH - lengthFromBatter;
-  // The line, measured towards the batter's leg side (so it works for lefties too)
-  const leg = rightHanded ? -1 : 1;
-  const pitchX = leg * randomBetween(-0.2, 0.3);
-
-  // --- Before the bounce (projectile motion) ---
-  const speed = speedKmh / 3.6;                   // km/h → metres per second
-  const timeToPitch = (pitchZ - releaseZ) / speed;
-  const sideSpeed = (pitchX - releaseX) / timeToPitch;
-  // y = releaseY + upSpeed*t - ½ g t² must be 0 at t = timeToPitch: solve for upSpeed
-  const upSpeed = (0.5 * GRAVITY * timeToPitch * timeToPitch - releaseY) / timeToPitch;
-
-  // --- The bounce ---
-  const downSpeedAtPitch = upSpeed - GRAVITY * timeToPitch;
-  const bounciness = randomBetween(0.45, 0.6);
-  const upSpeedAfter = -downSpeedAtPitch * bounciness;
-  const speedAfter = speed * 0.88;                // loses ~12% pace off the pitch
-  const seam = randomBetween(-0.6, 0.6);          // sideways jag off the seam, m/s
-  const sideSpeedAfter = sideSpeed + seam;
-
-  const endTime = timeToPitch + (PITCH_LENGTH - BALL_RADIUS - pitchZ) / speedAfter;
-
-  // --- Dust kicked up where the ball lands ---
-  // On a real pitch most balls raise almost nothing; now and then one kicks up a
-  // little puff. Squaring a random 0–1 number makes small values much more likely:
-  // 0.5² = 0.25, 0.3² = 0.09. So most balls get very little dust.
+// ---------- 11. Dust kicked up where the ball lands ----------
+// The ball itself comes from newDelivery() in physics.js. The dust is just a
+// visual effect, so it lives here with the drawing.
+// On a real pitch most balls raise almost nothing; now and then one kicks up a
+// little puff. Squaring a random 0–1 number makes small values much more likely:
+// 0.5² = 0.25, 0.3² = 0.09. So most balls get very little dust.
+function makeDust(ball) {
   const dustAmount = Math.pow(Math.random(), 2);
   const dust = [];
   for (let i = 0; i < Math.round(dustAmount * 7); i++) {
     dust.push({
-      vx: sideSpeed * 0.1 + randomBetween(-0.3, 0.3),
+      vx: ball.sideSpeed * 0.1 + randomBetween(-0.3, 0.3),
       vy: randomBetween(0.1, 0.5),
-      vz: speed * randomBetween(0.02, 0.06),
+      vz: ball.speed * randomBetween(0.02, 0.06),
       size: randomBetween(0.02, 0.05),         // starting radius in metres
       life: randomBetween(0.3, 0.6),           // seconds before it has faded away
       strength: 0.08 + 0.17 * dustAmount,      // how see-through: never thick
     });
   }
-
-  return {
-    rightHanded, rightArm, overWicket,
-    speedKmh, releaseX, releaseY, releaseZ, pitchX, pitchZ,
-    speed, timeToPitch, sideSpeed, upSpeed,
-    upSpeedAfter, speedAfter, sideSpeedAfter, endTime, dust,
-  };
+  return dust;
 }
 
 // How long the animation runs: until the ball reaches the stumps AND the dust settles
 const DUST_TIME = 0.6;
 function animationEnd(ball) {
   return Math.max(ball.endTime, ball.timeToPitch + DUST_TIME);
-}
-
-// Where is the ball t seconds after release?
-function ballAt(ball, t) {
-  if (t < ball.timeToPitch) {
-    return {
-      x: ball.releaseX + ball.sideSpeed * t,
-      y: ball.releaseY + ball.upSpeed * t - 0.5 * GRAVITY * t * t,
-      z: ball.releaseZ + ball.speed * t,
-    };
-  }
-  const s = t - ball.timeToPitch;       // seconds since it bounced
-  return {
-    x: ball.pitchX + ball.sideSpeedAfter * s,
-    y: ball.upSpeedAfter * s - 0.5 * GRAVITY * s * s,
-    z: ball.pitchZ + ball.speedAfter * s,
-  };
 }
 
 // ---------- 12. Drawing each frame ----------
@@ -944,10 +854,10 @@ function drawBall(pos) {
 
 // A puff of dust at the bounce. Each grain drifts out, slows down (air resistance),
 // grows as it spreads, and fades away.
-function drawDust(ball, t) {
+function drawDust(ball, dust, t) {
   const age = t - ball.timeToPitch;     // seconds since the bounce
   if (age <= 0) return;
-  for (const d of ball.dust) {
+  for (const d of dust) {
     if (age > d.life) continue;
     const slow = (1 - Math.exp(-4 * age)) / 4;   // how far it got, with drag slowing it
     const x = ball.pitchX + d.vx * slow;
@@ -980,14 +890,15 @@ function drawFrame() {
   pen.drawImage(bgCanvas, 0, 0, width, height);   // the whole stadium in one go
   const t = Math.min(ballTime, ball.endTime);     // the ball stops at the stumps
   drawBall(ballAt(ball, t));
-  drawDust(ball, ballTime);                       // dust keeps drifting after that
+  drawDust(ball, dust, ballTime);                       // dust keeps drifting after that
   drawStumpShadows(0);
   drawStumps(0);                                 // near stumps last: closest to us
   drawLabels();
 }
 
 // ---------- 13. Animation ----------
-let ball = null;        // the current delivery
+let ball = null;        // the current delivery (from physics.js)
+let dust = [];          // its dust puff
 let ballTime = 0;       // seconds since release
 let startTime = null;
 let animationId = null; // lets us cancel a delivery that's still in the air
@@ -1010,6 +921,7 @@ function describe(ball) {
 function bowl() {
   cancelAnimationFrame(animationId);   // if you click mid-delivery, stop the old ball
   ball = newDelivery();
+  dust = makeDust(ball);
   renderBackground();
   ballTime = 0;
   startTime = null;

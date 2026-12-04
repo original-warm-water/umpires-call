@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Makes the page fit phone screens instead of showing a tiny desktop page -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Umpire's Call</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Umpire's Call</h1>
+    <p class="tagline">Day 1: umpire's view</p>
+  </header>
+
+  <main>
+    <!-- The canvas is a blank rectangle we draw pixels on from JavaScript -->
+    <canvas id="pitch"></canvas>
+    <!-- Filled in by render.js with the speed of each ball -->
+    <p id="info" class="info"></p>
+    <button id="bowl-btn">Bowl again</button>
+  </main>
+
+  <!-- Load the script last, so the canvas above already exists when it runs -->
+  <script src="render.js"></script>
+</body>
+</html>

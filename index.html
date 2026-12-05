@@ -21,6 +21,9 @@
     <!-- "Howzat?", then what you decided -->
     <p id="message" class="message"></p>
 
+    <!-- TEMPORARY, for testing only: the real game has 6 balls a day (Day 5) -->
+    <button id="next-btn" hidden>Next ball</button>
+
     <!-- Shown only while you're deciding. "hidden" keeps its space so nothing jumps. -->
     <section id="decision" class="decision hidden">
       <div class="timer">
@@ -32,9 +35,6 @@
         <button id="not-out-btn" class="choice">NOT OUT</button>
       </div>
     </section>
-
-    <!-- TEMPORARY, for testing only: the real game has 6 balls a day (Day 5) -->
-    <button id="next-btn" hidden>Next ball</button>
   </main>
 
   <!-- Load the scripts last, so the canvas above already exists when they run -->

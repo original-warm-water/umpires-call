@@ -896,6 +896,15 @@ function drawFrame(ball, dust, t) {
   drawLabels(ball);
 }
 
+// The scene before the ball is bowled: stadium, batter and stumps, but no ball yet
+function drawStill(ball) {
+  pen = ctx;
+  pen.drawImage(bgCanvas, 0, 0, width, height);
+  drawStumpShadows(0);
+  drawStumps(0);
+  drawLabels(ball);
+}
+
 // ---------- 13. Start ----------
 // Paint the pitch and grass textures once (they never change).
 // game.js calls this when the page loads, before the first ball.

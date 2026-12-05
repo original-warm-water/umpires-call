@@ -1,6 +1,7 @@
 // game.js — the FLOW of one ball: bowl → hit the pad → appeal → decide → wait.
 //
 // The game is always in exactly one STATE (programmers call this a "state machine"):
+//   "ready"     the batter is waiting at the crease; nothing moves until you tap Next ball
 //   "bowling"   the ball is on its way; no buttons yet
 //   "deciding"  it hit the pad and the bowler appeals: OUT / NOT OUT, 6 s countdown
 //   "waiting"   decision made (or time ran out); wait for the next ball
@@ -24,7 +25,7 @@ const outButton = document.getElementById("out-btn");
 const notOutButton = document.getElementById("not-out-btn");
 const nextButton = document.getElementById("next-btn");
 
-let state = "bowling";
+let state = "ready";
 let ball = null;          // the current delivery, from physics.js
 let dust = [];            // its dust puff, from render.js
 let releaseTime = null;   // when the ball left the hand (milliseconds)
@@ -39,8 +40,10 @@ function describe(ball) {
   return Math.round(ball.speedKmh) + " km/h · " + arm + " " + side + " · " + bat;
 }
 
-// ---------- 1. Bowl a new ball ----------
-function nextBall() {
+// ---------- 1. Get a ball ready, then bowl it ----------
+// Two steps, so that when the page opens we can show the batter waiting at
+// the crease without bowling yet.
+function prepareBall() {
   cancelAnimationFrame(animationId);   // stop the old ball's animation, if any
   ball = newDelivery();
   dust = makeDust(ball);
@@ -48,10 +51,22 @@ function nextBall() {
   info.textContent = describe(ball);
   message.textContent = "";
   decisionBox.classList.add("hidden"); // classList = the tag's CSS classes
+  state = "ready";
+  drawStill(ball);                     // render.js: the scene with no ball in it
+}
+
+function bowl() {
   nextButton.hidden = true;
   state = "bowling";
   releaseTime = null;
   animationId = requestAnimationFrame(frame);
+}
+
+// What "Next ball" does: on the first ball, the batter is already waiting, so
+// just bowl. After that, set up a fresh ball (new batter position) and bowl it.
+function nextBall() {
+  if (state !== "ready") prepareBall();
+  bowl();
 }
 
 // ---------- 2. Every frame (~60 times a second) ----------
@@ -124,8 +139,12 @@ nextButton.addEventListener("click", nextBall);   // TEMPORARY: for testing only
 window.addEventListener("resize", function () {
   resize();
   renderBackground(ball);
-  drawFrame(ball, dust, lastT);
+  if (state === "ready") drawStill(ball);
+  else drawFrame(ball, dust, lastT);
 });
 
+// When the page opens: paint everything, put the batter at the crease, and
+// wait for a tap on Next ball. Nothing is bowled until then.
 setupRender();
-nextBall();
+prepareBall();
+nextButton.hidden = false;

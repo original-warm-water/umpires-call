@@ -193,7 +193,11 @@ const STANCE = {
   shouldersOpen: 35,                     // the chest a bit more: "three-quarter on"
   batToe: vec(0.09, 0.0, 19.12),         // toe of the bat on the ground by the back foot
   topHand: vec(0.10, 0.875, 18.91),      // hands together, just in front of the front thigh
-  standShift: 0.03,                      // each ball they stand up to 3 cm further to off or leg
+  // Where they take guard changes a little each ball, like real batters.
+  // The stance itself never changes: the whole body just moves.
+  standSideways: 0.06,                   // up to 6 cm further to off or leg
+  standAhead: 0.15,                      // 0–15 cm further down the pitch (never back:
+                                         // the back foot stays behind the crease)
 };
 // Real bone lengths for a 1.80 m adult, in metres
 const BONES = { thigh: 0.44, shin: 0.43, upperArm: 0.31, forearm: 0.31, batLength: 0.96 };
@@ -223,10 +227,11 @@ function bendJoint(start, end, a, b, pole) {
   return walk(start, [dir, x], [out, h]);
 }
 
-// All the joints, in real metres. "shift" moves the whole batter sideways.
-function batterPose(rightHanded, shift) {
+// All the joints, in real metres. "sideways" moves the whole batter towards
+// the off side (negative = leg side); "ahead" moves them towards the bowler.
+function batterPose(rightHanded, sideways, ahead) {
   const S = STANCE;
-  const move = (p) => vec(p.x + shift, p.y, p.z);
+  const move = (p) => vec(p.x + sideways, p.y, p.z - ahead);   // smaller z = nearer the bowler
   const hips = bodyDirections(S.hipsOpen);
   const chestDirs = bodyDirections(S.shouldersOpen);
   const F = chestDirs.facing, L = chestDirs.left;
@@ -316,8 +321,9 @@ function timeAtZ(ball, z) {
 // Hits the bat, hits a leg on the full, or misses everything → return false,
 // and newDelivery() bowls another ball.
 function addPadImpact(ball) {
-  const shift = randomBetween(-STANCE.standShift, STANCE.standShift);
-  const pose = batterPose(ball.rightHanded, shift);
+  const sideways = randomBetween(-STANCE.standSideways, STANCE.standSideways);
+  const ahead = randomBetween(0, STANCE.standAhead);
+  const pose = batterPose(ball.rightHanded, sideways, ahead);
   const parts = bodyParts(pose);
   const tEnd = timeAtZ(ball, PITCH_LENGTH);
   for (let t = timeAtZ(ball, 18.3); t < tEnd; t += 0.0002) {
@@ -328,7 +334,7 @@ function addPadImpact(ball) {
       if (t <= ball.timeToPitch) return false;       // hit the pad before bouncing: not this game's ball
       // "..." copies every key of p into the new object: { t, x, y, z }
       ball.impact = { t, ...p, pad: part.leg };
-      ball.batter = { shift, pose };
+      ball.batter = { sideways, ahead, pose };
       finishImpact(ball);
       return true;
     }

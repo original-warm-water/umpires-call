@@ -1,34 +1,33 @@
 // batter.js — drawing the batter, as the umpire sees them from 23 m away.
 //
-// How it works, like a puppet:
-//   1. batterPose() lists the JOINTS (ankles, knees, hips, shoulders, elbows,
-//      hands, head) as real 3D points in metres, in a forward defensive pose.
-//   2. Each body part is a rounded, tapered tube between two joints, a "capsule"
-//      (a thigh goes from hip to knee, a forearm from elbow to hand).
-//   3. project() from render.js turns each 3D joint into a screen point, so the
-//      batter gets the right size and perspective for free, just like the stumps.
-//
-// Sizes are a real 1.80 m adult in real kit: shin and thigh about 45 cm each,
-// pads about 22 cm wide, the bat 96 cm long and 10.8 cm wide (the legal limit).
-//
-// Left-handers are a mirror image. We write every x as "metres towards the
-// batter's OFF side" and multiply by +1 or -1 at the end, so one pose works for both.
+// Where the joints are (ankles, knees, hips, shoulders, elbows, hands, head)
+// is worked out in physics.js (batterPose), because the ball needs to know
+// where the pads are. This file only DRAWS a body around those joints:
+//   - each body part is a rounded, tapered tube between two joints, a "capsule"
+//     (a thigh goes from hip to knee, a forearm from elbow to hand)
+//   - project() from render.js turns each 3D joint into a screen point, so the
+//     batter gets the right size and perspective for free, just like the stumps
+//   - every part is shaded light → dark across its width, which makes flat
+//     shapes look round
 
 // ---------- 1. The kit ----------
 // Each colour comes in three shades: [lit side, middle, shadow side].
-// Shading every part from light to dark is what makes flat shapes look round.
 const KIT = {
-  shirt:    ["#fbf9f3", "#e3dfd3", "#a9a493"],   // cream "whites"
-  trousers: ["#f4f1e7", "#d9d4c5", "#9f9a89"],
-  pad:      ["#ffffff", "#e9ebec", "#aeb3b8"],   // pads are brighter white than the clothes
-  glove:    ["#ffffff", "#e2e4e6", "#a6abb0"],
-  shoe:     ["#ffffff", "#dddfe1", "#9ea3a8"],
-  helmet:   ["#3a5689", "#1f3157", "#0d172b"],   // navy
-  skin:     ["#c48a62", "#9c6644", "#6a412a"],
-  willow:   ["#f0dcae", "#d8bd85", "#a8895a"],   // the bat's face
-  grip:     ["#3a3a3a", "#202020", "#0c0c0c"],   // rubber handle grip
+  shirt:    ["#fdfcf7", "#e7e3d7", "#aaa595"],   // cream "whites"
+  trousers: ["#f6f3ea", "#dbd6c8", "#9d988a"],
+  pad:      ["#ffffff", "#eceef0", "#b1b6bb"],   // pads are brighter white than the clothes
+  padRoll:  ["#ffffff", "#e4e7ea", "#a3a9af"],
+  glove:    ["#ffffff", "#e6e8ea", "#a9aeb3"],
+  shoe:     ["#ffffff", "#e0e2e4", "#a0a5aa"],
+  sole:     ["#7b7f84", "#55595e", "#303337"],
+  helmet:   ["#40609a", "#22365f", "#0e192f"],   // navy
+  peak:     ["#2f4a7d", "#17264a", "#0a1224"],
+  skin:     ["#c99068", "#a06a48", "#6b432c"],
+  willow:   ["#f3e2b8", "#dcc28c", "#ad8e5e"],   // the bat's face
+  batEdge:  ["#c9ab76", "#a8885a", "#7d6340"],   // the bat's thick edge, in shade
+  grip:     ["#3d3d3d", "#232323", "#0d0d0d"],   // rubber handle grip
 };
-const PAD_LINE = "rgba(120, 128, 136, 0.55)";    // the stitched ridges down a pad
+const STITCH = "rgba(125, 133, 141, 0.55)";     // ridges and straps on pads and gloves
 const SHADOW_COLOUR = "rgb(45, 34, 18)";
 
 // While drawing the shadow, every part is flattened onto the ground with
@@ -38,14 +37,7 @@ function toScreen(p) {
   return castingShadow ? shadowOf(p.x, p.y, p.z) : project(p.x, p.y, p.z);
 }
 
-// ---------- 2. Small 3D helpers ----------
-// A point is { x, y, z }. These are basic vector maths.
-function add(p, dx, dy, dz) { return { x: p.x + dx, y: p.y + dy, z: p.z + dz }; }
-function mix(p, q, f) {        // f = 0 gives p, f = 1 gives q, 0.5 the middle
-  return { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, z: p.z + (q.z - p.z) * f };
-}
-
-// ---------- 3. Shading ----------
+// ---------- 2. Shading ----------
 // The sun is behind the umpire's left shoulder, so on screen the light comes
 // from the upper left. A gradient across each part goes from light (the edge
 // facing the sun) to dark (the edge facing away).
@@ -67,6 +59,7 @@ function shading(p, q, r, colours) {
   return g;
 }
 
+// ---------- 3. Shapes ----------
 // A capsule: a tube from a to b, radius ra at a and rb at b, with rounded ends.
 // On screen that's a half-circle at each end joined by two straight sides.
 function capsule(a, b, ra, rb, colours) {
@@ -88,7 +81,7 @@ function sphere(c, r, colours) {
   capsule(c, c, r, r, colours);
 }
 
-// A thin line between two 3D points (pad ridges, helmet grille bars)
+// A thin line between two 3D points (helmet grille bars)
 function line3d(a, b, widthMetres, colour) {
   if (castingShadow) return;              // too thin to cast a shadow worth drawing
   const p = toScreen(a), q = toScreen(b);
@@ -102,173 +95,196 @@ function line3d(a, b, widthMetres, colour) {
   pen.stroke();
 }
 
-// ---------- 4. The pose: a forward defensive ----------
-// All the joints, in metres. The pose is the SAME every ball: it comes from
-// STANCE in physics.js. Only "shift" (a few cm sideways) changes.
-// "side" turns our off-side-positive x into the real x.
-function batterPose(ball) {
-  const side = ball.rightHanded ? 1 : -1;            // +1: off side is on the right of the screen
-  const P = (x, y, z) => ({ x: x * side, y, z });   // a point, with x measured towards the off side
-  const shift = ball.batter.shift;
-  const fx = STANCE.frontPadX + shift;               // front pad's line, in off-side metres
-  const fz = STANCE.frontPadZ;                       // front face of the front pad
-  const back = STANCE.backFootX + shift;             // back foot's line
-
-  // Legs. The front leg has stepped down the pitch with the knee bent over the
-  // toes; the back leg stays behind the crease, almost straight.
-  const frontAnkle = P(fx, 0.10, fz + 0.08);
-  const frontKnee = P(fx + 0.03, 0.50, fz - 0.03);
-  const backAnkle = P(back, 0.10, STANCE.backFootZ);
-
-  // Hips: between the feet, nearer the front foot because the weight goes forward.
-  // The batter stands side-on, so the two hip joints are one behind the other.
-  const hipX = fx * 0.55 + back * 0.45;
-  const hips = P(hipX, 0.86, fz + 0.30);
-  const frontHip = add(hips, -0.03 * side, 0, -0.10);
-  const backHip = add(hips, 0.05 * side, 0, 0.10);
-  const backKnee = P(back + 0.08, 0.47, (backHip.z + STANCE.backFootZ) / 2 - 0.03);
-
-  // Body: leaning ~28° towards the bowler, so the head ends up over the front knee
-  const waist = add(hips, 0.01 * side, 0.12, -0.06);
-  const chest = add(hips, 0.02 * side, 0.32, -0.16);
-  const neck = add(hips, 0.03 * side, 0.50, -0.27);
-  const head = add(neck, 0.04 * side, 0.17, -0.09);
-  // Side-on with the chest opened a little to the bowler: the front shoulder is
-  // towards the bowler and slightly leg side, the back shoulder the other way.
-  const frontShoulder = add(neck, -0.07 * side, -0.05, -0.15);
-  const backShoulder = add(neck, 0.08 * side, -0.06, 0.15);
-
-  // The bat comes down beside the front pad, on its off side, angled with the
-  // handle forward. It's 4 cm behind the pad's face: the ball beat the bat.
-  const batToe = P(fx + 0.20, 0.04, fz + 0.10);
-  const batTop = P(fx + 0.14, 0.95, fz - 0.05);
-  const topHand = mix(batToe, batTop, 0.90);          // top hand near the top of the handle
-  const bottomHand = mix(batToe, batTop, 0.77);       // bottom hand just below it
-
-  // Elbows: the front elbow is up and pointing down the pitch (good technique!),
-  // the back arm hangs almost straight
-  const frontElbow = add(mix(frontShoulder, topHand, 0.5), -0.02 * side, 0.03, -0.12);
-  const backElbow = add(mix(backShoulder, bottomHand, 0.5), 0.04 * side, 0, 0.05);
-
-  return {
-    side, P, frontAnkle, frontKnee, backAnkle, backKnee, hips, frontHip, backHip,
-    waist, chest, neck, head, frontShoulder, backShoulder,
-    batToe, batTop, topHand, bottomHand, frontElbow, backElbow,
-    // Feet: from the heel to the toes, which point to the off side and a bit forwards
-    frontHeel: add(frontAnkle, -0.05 * side, -0.05, 0.06),
-    frontToe: add(frontAnkle, 0.13 * side, -0.06, -0.13),
-    backHeel: add(backAnkle, -0.06 * side, -0.02, 0.04),
-    backToe: add(backAnkle, 0.17 * side, -0.07, -0.08),
-  };
+// Lines drawn ON a capsule, measured in fractions of its width on screen.
+//   along(...): lines running from a to b (the ridges down a pad)
+//   across(...): bands going round it at fractions of its length (straps)
+function along(a, b, r, offsets, colour, widthMetres) {
+  if (castingShadow) return;
+  const p = toScreen(a), q = toScreen(b);
+  const len = Math.hypot(q.sx - p.sx, q.sy - p.sy) || 1;
+  const nx = -(q.sy - p.sy) / len, ny = (q.sx - p.sx) / len;
+  pen.strokeStyle = colour;
+  pen.lineWidth = Math.max(widthMetres * p.size, 0.4);
+  for (const f of offsets) {
+    pen.beginPath();
+    pen.moveTo(p.sx + nx * f * r * p.size, p.sy + ny * f * r * p.size);
+    pen.lineTo(q.sx + nx * f * r * q.size, q.sy + ny * f * r * q.size);
+    pen.stroke();
+  }
+}
+function across(a, b, r, fractions, colour, widthMetres) {
+  if (castingShadow) return;
+  const p = toScreen(a), q = toScreen(b);
+  const len = Math.hypot(q.sx - p.sx, q.sy - p.sy) || 1;
+  const nx = -(q.sy - p.sy) / len, ny = (q.sx - p.sx) / len;
+  pen.strokeStyle = colour;
+  pen.lineWidth = Math.max(widthMetres * p.size, 0.4);
+  for (const f of fractions) {
+    const cx = p.sx + (q.sx - p.sx) * f, cy = p.sy + (q.sy - p.sy) * f;
+    const w = r * (p.size + (q.size - p.size) * f) * 0.95;
+    pen.beginPath();
+    pen.moveTo(cx - nx * w, cy - ny * w);
+    pen.lineTo(cx + nx * w, cy + ny * w);
+    pen.stroke();
+  }
 }
 
-// ---------- 5. Body parts ----------
-// A shoe: a dark sole under a white boot
+// ---------- 4. Body parts ----------
+// A soft dark patch right under a shoe, where it presses on the ground.
+// This "contact shadow" stops the batter looking like they float.
+function footContact(heel, toe) {
+  if (castingShadow) return;
+  const p = project((heel.x + toe.x) / 2, 0, (heel.z + toe.z) / 2);
+  const rx = Math.abs(project(toe.x, 0, toe.z).sx - project(heel.x, 0, heel.z).sx) / 2 + 0.06 * p.size;
+  const glow = pen.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, rx);
+  glow.addColorStop(0, "rgba(40, 30, 15, 0.45)");
+  glow.addColorStop(1, "rgba(40, 30, 15, 0)");
+  pen.fillStyle = glow;
+  pen.beginPath();
+  pen.ellipse(p.sx, p.sy, rx, rx * 0.3, 0, 0, Math.PI * 2);
+  pen.fill();
+}
+
+// A cricket shoe: a dark rubber sole under a white leather upper
 function drawShoe(heel, toe) {
-  capsule(add(heel, 0, -0.025, 0), add(toe, 0, -0.025, 0), 0.04, 0.035, ["#6b6f74", "#4a4e53", "#2c2f33"]);
-  capsule(heel, toe, 0.05, 0.04, KIT.shoe);
+  capsule(walk(heel, [UP, -0.03]), walk(toe, [UP, -0.02]), 0.035, 0.03, KIT.sole);
+  capsule(heel, toe, 0.048, 0.04, KIT.shoe);
+  capsule(heel, walk(heel, [vSub(toe, heel), 0.4], [UP, 0.03]), 0.045, 0.04, KIT.shoe);   // around the ankle
 }
 
-// A batting pad, strapped on from the ankle to above the knee.
-// It's a long padded shell with raised vertical ridges, a round knee roll,
-// and a flap at the bottom that covers the top of the shoe.
-function drawPad(ankle, knee, side) {
-  const shin = { x: knee.x - ankle.x, y: knee.y - ankle.y, z: knee.z - ankle.z };
-  const bottom = add(ankle, 0, -0.04, -0.04);                    // flap over the laces
-  const top = add(knee, shin.x * 0.35, shin.y * 0.35, shin.z * 0.35); // ~15 cm above the knee
-  const across = (dx) => ({ x: dx * side, y: 0, z: 0 });         // sideways across the pad
-
-  capsule(bottom, top, 0.10, 0.11, KIT.pad);                     // the main shell
-  // Three raised ridges running down the pad (the stitched "canes")
-  for (const dx of [-0.05, 0, 0.05]) {
-    const a = across(dx);
-    line3d(add(bottom, a.x, 0.06, -0.01), add(top, a.x, -0.03, -0.01), 0.006, PAD_LINE);
-  }
-  // The knee roll: a fat padded bulge across the knee, slightly wider than the pad
-  capsule(add(knee, -0.055 * side, 0, -0.03), add(knee, 0.055 * side, 0, -0.03), 0.055, 0.055, KIT.pad);
-  // A rolled top edge
-  capsule(add(top, -0.06 * side, 0, 0), add(top, 0.06 * side, 0, 0), 0.03, 0.03, KIT.pad);
+// A batting pad, strapped on from the top of the shoe to above the knee:
+// a padded shell with raised vertical ridges ("canes"), three straps round
+// the calf, a fat knee roll, and a rolled top edge.
+function drawPad(ankle, knee, top) {
+  const bottom = walk(ankle, [UP, -0.045]);              // flap over the laces
+  capsule(bottom, top, 0.085, 0.095, KIT.pad);           // the main shell
+  along(walk(bottom, [UP, 0.05]), walk(top, [UP, -0.04]), 0.09, [-0.5, 0, 0.5], STITCH, 0.006);
+  across(bottom, knee, 0.09, [0.25, 0.6], "rgba(150, 157, 164, 0.8)", 0.02);   // straps
+  across(knee, top, 0.095, [0.55], "rgba(150, 157, 164, 0.8)", 0.02);
+  // Knee roll: a padded bulge across the knee, a little wider than the pad
+  const kneeFront = walk(knee, [vec(0, 0, -1), 0.03]);
+  capsule(walk(kneeFront, [vec(1, 0, 0), -0.05], [UP, 0.01]), walk(kneeFront, [vec(1, 0, 0), 0.05], [UP, 0.01]),
+          0.055, 0.055, KIT.padRoll);
+  // The rolled top edge
+  capsule(walk(top, [vec(1, 0, 0), -0.06]), walk(top, [vec(1, 0, 0), 0.06]), 0.03, 0.03, KIT.padRoll);
 }
 
-// A glove: a padded white fist with darker finger rolls across it
-function drawGlove(c, side) {
+// A batting glove: a padded white fist with ridged finger rolls
+function drawGlove(c) {
   sphere(c, 0.055, KIT.glove);
-  for (const dy of [-0.02, 0.0, 0.02]) {
-    line3d(add(c, -0.04 * side, dy, -0.03), add(c, 0.03 * side, dy, -0.03), 0.005, PAD_LINE);
+  for (const dy of [-0.022, 0, 0.022]) {
+    line3d(walk(c, [vec(1, 0, 0), -0.04], [UP, dy], [vec(0, 0, 1), -0.04]),
+           walk(c, [vec(1, 0, 0), 0.03], [UP, dy], [vec(0, 0, 1), -0.04]), 0.005, STITCH);
   }
 }
 
-// The bat: willow blade from the toe up to the shoulders, then a thin handle
-// with a black rubber grip. We see its face (the hitting side).
+// The bat. Its face (the flat hitting side) points at the bowler, so the umpire
+// sees the pale willow face, with the thick edge showing down one side in
+// shade, a V-shaped splice where the handle goes into the blade, and the
+// handle wrapped in a black rubber grip.
 function drawBat(pose) {
-  const shoulders = mix(pose.batToe, pose.batTop, 0.6);   // the blade is ~60% of the bat
-  capsule(pose.batToe, shoulders, 0.054, 0.052, KIT.willow);
-  capsule(add(shoulders, 0, -0.02, 0), pose.batTop, 0.018, 0.017, KIT.grip);
+  const edgeSide = vec(0.025 * pose.side, 0, 0.02);
+  capsule(walk(pose.batToe, [edgeSide, 1]), walk(pose.batShoulder, [edgeSide, 1]), 0.04, 0.038, KIT.batEdge);
+  capsule(pose.batToe, pose.batShoulder, 0.054, 0.052, KIT.willow);
+  // Splice: a V of darker wood at the top of the blade
+  const dir = vNorm(vSub(pose.batTop, pose.batToe));
+  const vTip = walk(pose.batShoulder, [dir, -0.09]);
+  line3d(vTip, walk(pose.batShoulder, [vec(1, 0, 0), -0.03]), 0.004, "rgba(120, 90, 50, 0.6)");
+  line3d(vTip, walk(pose.batShoulder, [vec(1, 0, 0), 0.03]), 0.004, "rgba(120, 90, 50, 0.6)");
+  capsule(walk(pose.batShoulder, [dir, -0.02]), pose.batTop, 0.018, 0.017, KIT.grip);
 }
 
-// The helmet, seen from the front because the batter is watching the ball.
-// Navy shell, a peak (visor) sticking out over the eyes, and a steel grille in
-// front of the face.
+// The helmet, seen from the front because the batter is watching the bowler.
+// A navy shell, a peak (visor) over the eyes that casts a shadow on the face,
+// and a steel grille that sticks out in front of the face down to the chin.
 function drawHelmet(head) {
-  sphere(head, 0.125, KIT.helmet);                         // the shell
-  if (castingShadow) return;                               // no details in the shadow
-  // Face, in shade under the peak, seen through the grille
-  sphere(add(head, 0, -0.04, -0.06), 0.055, KIT.skin);
-  // Ear guards on both sides
-  sphere(add(head, -0.09, -0.04, 0), 0.04, KIT.helmet);
-  sphere(add(head, 0.09, -0.04, 0), 0.04, KIT.helmet);
-  // The peak: a darker band across the forehead
-  capsule(add(head, -0.11, 0.03, -0.11), add(head, 0.11, 0.03, -0.11), 0.025, 0.025,
-          ["#2c4373", "#15233f", "#0a1222"]);
-  // The grille: steel bars from the peak down to the chin
-  const steel = "#9aa3ad";
-  for (const dy of [-0.03, -0.075]) {                      // two bars across
-    line3d(add(head, -0.085, dy, -0.12), add(head, 0.085, dy, -0.12), 0.007, steel);
+  const fwd = vec(0, 0, -1), right = vec(1, 0, 0);     // the face points at the umpire
+  capsule(walk(head, [UP, -0.06], [fwd, -0.05]), walk(head, [UP, -0.09], [fwd, -0.06]),
+          0.08, 0.07, KIT.helmet);                     // neck guard at the back
+  sphere(walk(head, [UP, 0.01]), 0.125, KIT.helmet);   // the shell
+  if (castingShadow) return;                           // no details in the shadow
+  sphere(walk(head, [right, -0.105], [UP, -0.035]), 0.035, KIT.helmet);   // ear pieces
+  sphere(walk(head, [right, 0.105], [UP, -0.035]), 0.035, KIT.helmet);
+  // The face, set back inside the helmet, darker near the top under the peak
+  sphere(walk(head, [UP, -0.045], [fwd, 0.07]), 0.06, KIT.skin);
+  capsule(walk(head, [right, -0.04], [UP, -0.005], [fwd, 0.11]),
+          walk(head, [right, 0.04], [UP, -0.005], [fwd, 0.11]), 0.022, 0.022,
+          ["rgba(30,20,12,0.55)", "rgba(30,20,12,0.5)", "rgba(30,20,12,0.45)"]);   // eyes in shadow
+  // The peak: a band across the forehead, sticking out over the eyes
+  capsule(walk(head, [right, -0.11], [UP, 0.035], [fwd, 0.1]),
+          walk(head, [right, 0.11], [UP, 0.035], [fwd, 0.1]), 0.022, 0.022, KIT.peak);
+  // The grille: two bars across, one down the middle, and the side bars
+  const steel = "#a3acb6";
+  for (const dy of [-0.04, -0.085]) {
+    line3d(walk(head, [right, -0.085], [UP, dy], [fwd, 0.125]), walk(head, [right, 0.085], [UP, dy], [fwd, 0.125]), 0.007, steel);
   }
-  line3d(add(head, 0, 0.005, -0.125), add(head, 0, -0.115, -0.11), 0.007, steel);   // one down the middle
-  line3d(add(head, -0.085, 0.005, -0.115), add(head, -0.06, -0.11, -0.1), 0.007, steel); // the sides
-  line3d(add(head, 0.085, 0.005, -0.115), add(head, 0.06, -0.11, -0.1), 0.007, steel);
+  line3d(walk(head, [UP, 0.01], [fwd, 0.13]), walk(head, [UP, -0.125], [fwd, 0.115]), 0.007, steel);
+  for (const sx of [-0.09, 0.09]) {
+    line3d(walk(head, [right, sx], [UP, 0.01], [fwd, 0.115]), walk(head, [right, sx * 0.6], [UP, -0.12], [fwd, 0.1]), 0.007, steel);
+  }
+  line3d(walk(head, [right, -0.055], [UP, -0.125], [fwd, 0.1]), walk(head, [right, 0.055], [UP, -0.125], [fwd, 0.1]), 0.007, steel);
 }
 
-// ---------- 6. The whole batter ----------
+// An arm: a short shirt sleeve, then the bare forearm down to the glove
+function drawUpperArm(shoulder, elbow) {
+  const sleeveEnd = vMix(shoulder, elbow, 0.7);
+  capsule(sleeveEnd, elbow, 0.042, 0.038, KIT.skin);
+  capsule(shoulder, sleeveEnd, 0.06, 0.05, KIT.shirt);
+}
+function drawForearm(elbow, hand) {
+  capsule(elbow, vMix(elbow, hand, 0.85), 0.038, 0.03, KIT.skin);
+}
+
+// ---------- 5. The whole batter ----------
 // Painter's algorithm again: the parts furthest from the umpire first
-// (back leg, back arm), then the body, bat, front leg, front arm, gloves, head.
+// (back leg, back arm), then the body, the bat, the front leg, the hands, the head.
 function drawBatterBody(ball) {
-  const b = batterPose(ball);
+  const b = ball.batter.pose;
   const s = b.side;
+  const left = vec(-0.5 * s, 0, -0.85);      // roughly towards the batter's left (the bowler)
+
+  footContact(b.backHeel, b.backToe);
+  footContact(b.frontHeel, b.frontToe);
 
   // Back leg (furthest away): shoe, thigh, then the pad over the shin
   drawShoe(b.backHeel, b.backToe);
-  capsule(b.backHip, b.backKnee, 0.085, 0.065, KIT.trousers);
-  drawPad(b.backAnkle, b.backKnee, s);
+  capsule(b.backHip, b.backKnee, 0.09, 0.065, KIT.trousers);
+  drawPad(b.backAnkle, b.backKnee, b.backPadTop);
 
-  // Back arm (long sleeves) — mostly hidden behind the body and bat
-  capsule(b.backShoulder, b.backElbow, 0.05, 0.042, KIT.shirt);
-  capsule(b.backElbow, b.bottomHand, 0.042, 0.035, KIT.shirt);
+  // Back upper arm, partly behind the body
+  drawUpperArm(b.backShoulder, b.backElbow);
 
-  // Body: trousers round the hips, shirt from the waist up, broad shoulders
-  sphere(b.hips, 0.15, KIT.trousers);
-  capsule(b.hips, b.frontHip, 0.14, 0.11, KIT.trousers);
-  capsule(b.waist, b.chest, 0.145, 0.16, KIT.shirt);
-  capsule(b.chest, b.neck, 0.16, 0.11, KIT.shirt);
+  // Trousers round the hips and seat
+  capsule(b.backHip, b.frontHip, 0.12, 0.11, KIT.trousers);
+  sphere(walk(b.pelvis, [UP, 0.02]), 0.14, KIT.trousers);
+
+  // Shirt: a tapered chest from the waist up to broad, rounded shoulders
+  capsule(b.waist, b.chest, 0.135, 0.155, KIT.shirt);
+  capsule(b.chest, walk(b.neck, [UP, -0.05]), 0.155, 0.12, KIT.shirt);
   capsule(b.frontShoulder, b.backShoulder, 0.07, 0.07, KIT.shirt);
+  // Collar: a small V of shade at the neck
+  line3d(walk(b.neck, [UP, 0.01], [left, 0.03]), walk(b.neck, [UP, -0.07]), 0.008, "rgba(140, 134, 118, 0.7)");
+  line3d(walk(b.neck, [UP, 0.01], [left, -0.03]), walk(b.neck, [UP, -0.07]), 0.008, "rgba(140, 134, 118, 0.7)");
 
-  // The bat, then the bottom hand's glove holding it
+  // Back forearm, in front of the body, reaching to the bottom hand
+  drawForearm(b.backElbow, b.bottomHand);
+
+  // The bat, toe on the ground by the back foot
   drawBat(b);
-  drawGlove(b.bottomHand, s);
 
-  // Front leg (nearest): thigh, shoe, pad
-  capsule(b.frontHip, b.frontKnee, 0.095, 0.07, KIT.trousers);
+  // Front leg (nearest the umpire): thigh, shoe, pad
+  capsule(b.frontHip, b.frontKnee, 0.095, 0.068, KIT.trousers);
   drawShoe(b.frontHeel, b.frontToe);
-  drawPad(b.frontAnkle, b.frontKnee, s);
+  drawPad(b.frontAnkle, b.frontKnee, b.frontPadTop);
 
-  // Front arm: elbow up, reaching down to the top hand
-  capsule(b.frontShoulder, b.frontElbow, 0.05, 0.043, KIT.shirt);
-  capsule(b.frontElbow, b.topHand, 0.043, 0.036, KIT.shirt);
-  drawGlove(b.topHand, s);
+  // Hands together on the handle, then the front arm over the top
+  drawGlove(b.bottomHand);
+  drawUpperArm(b.frontShoulder, b.frontElbow);
+  drawForearm(b.frontElbow, b.topHand);
+  drawGlove(b.topHand);
 
   // Neck and helmet
-  capsule(b.neck, add(b.head, 0, -0.08, 0.02), 0.055, 0.05, KIT.skin);
+  capsule(walk(b.neck, [UP, -0.02]), walk(b.head, [UP, -0.1]), 0.05, 0.048, KIT.skin);
   drawHelmet(b.head);
 }
 

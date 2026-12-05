@@ -156,35 +156,151 @@ function ballAt(ball, t) {
 // ballAt() is the ball's path IF NOTHING WERE IN THE WAY. That's exactly what
 // ball-tracking predicts, so the Day 4 review will use it after the impact too.
 
-// ---------- 5. The batter's stance, and where the ball hits a pad ----------
-// The batter plays the same textbook forward defensive every ball: a normal
-// step forward (feet about 65 cm apart), front pad in line with off stump,
-// back foot just inside the crease. Only where they stand changes, by a few cm.
-// batter.js draws the body from these same numbers, so the drawing and the
-// physics always agree.
-//
-// Sideways numbers here are "metres towards the batter's OFF side" from middle
-// stump, so one set of numbers works for right- and left-handers (mirrored).
-const STANCE = {
-  frontPadX: 0.06,     // front pad: in line with off stump (off stump is 0.095)
-  frontPadZ: 18.45,    // front of the front pad: 1.67 m in front of the stumps
-  backFootX: -0.15,    // back foot: just leg side of middle stump
-  backFootZ: 19.2,     // just inside the popping crease (18.9)
-  backPadZ: 19.03,     // front of the back pad
-  standShift: 0.03,    // each ball they stand up to 3 cm further to off or leg
-};
-const PAD_HALF_WIDTH = 0.11;     // a pad seen from the front is about 22 cm wide
-const LEG_TOP = 0.75;            // pad plus lower thigh: anything higher misses the leg
-
-// Each shin leans a little (the knee is not straight above the ankle), so
-// where the pad's middle is depends on the height. These match batter.js.
-function frontPadCentre(y, shift) {
-  const up = Math.min(Math.max((y - 0.1) / 0.4, 0), 1);   // 0 at the ankle, 1 at the knee
-  return STANCE.frontPadX + shift + 0.03 * up;
+// ---------- 5. 3D vectors ----------
+// A point or a direction is { x, y, z }. These little helpers do vector maths,
+// like numpy arrays in Python but written out by hand.
+function vec(x, y, z) { return { x, y, z }; }
+function vAdd(a, b) { return vec(a.x + b.x, a.y + b.y, a.z + b.z); }
+function vSub(a, b) { return vec(a.x - b.x, a.y - b.y, a.z - b.z); }
+function vScale(a, k) { return vec(a.x * k, a.y * k, a.z * k); }
+function vDot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+function vLen(a) { return Math.sqrt(vDot(a, a)); }
+function vNorm(a) { return vScale(a, 1 / vLen(a)); }
+function vMix(a, b, f) { return vAdd(a, vScale(vSub(b, a), f)); }   // f=0 → a, f=1 → b
+// a + dx·(direction 1) + dy·(direction 2) + ...: "walk" from a point along body directions
+function walk(a, ...steps) {
+  let p = a;
+  for (const [dir, amount] of steps) p = vAdd(p, vScale(dir, amount));
+  return p;
 }
-function backPadCentre(y, shift) {
-  const up = Math.min(Math.max((y - 0.1) / 0.37, 0), 1);
-  return STANCE.backFootX + shift + 0.08 * up;
+
+// ---------- 6. The batter's body ----------
+// The batter stands in the same orthodox stance every ball: side-on, feet
+// shoulder-width apart either side of the popping crease, knees slightly bent,
+// upright, chest opened a little to the bowler (so the umpire sees them
+// three-quarter on), head level and eyes on the bowler, both hands together
+// on the handle and the bat's toe resting on the ground by the back foot.
+//
+// Sideways numbers are "metres towards the batter's OFF side" from middle stump.
+// At the end we mirror for left-handers, so both use the exact same stance.
+// batter.js draws the body from these joints, and the ball collides with the
+// same joints, so the drawing and the physics always agree.
+const STANCE = {
+  frontAnkle: vec(-0.10, 0.09, 18.80),   // front foot just in front of the popping crease (18.9)
+  backAnkle: vec(-0.12, 0.09, 19.22),    // back foot just behind it: 42 cm apart
+  pelvis: vec(-0.13, 0.92, 19.01),       // between the feet, knees slightly bent
+  hipsOpen: 20,                          // degrees the hips are turned towards the bowler
+  shouldersOpen: 35,                     // the chest a bit more: "three-quarter on"
+  batToe: vec(0.09, 0.0, 19.12),         // toe of the bat on the ground by the back foot
+  topHand: vec(0.10, 0.875, 18.91),      // hands together, just in front of the front thigh
+  standShift: 0.03,                      // each ball they stand up to 3 cm further to off or leg
+};
+// Real bone lengths for a 1.80 m adult, in metres
+const BONES = { thigh: 0.44, shin: 0.43, upperArm: 0.31, forearm: 0.31, batLength: 0.96 };
+
+// Body directions for a batter turned "deg" degrees from side-on towards the bowler.
+//   facing: the way the chest points (side-on = towards the off side, +x)
+//   left:   towards the batter's left side (side-on = towards the bowler, -z)
+function bodyDirections(deg) {
+  const a = deg * Math.PI / 180;
+  return { facing: vec(Math.cos(a), 0, -Math.sin(a)), left: vec(-Math.sin(a), 0, -Math.cos(a)) };
+}
+const UP = vec(0, 1, 0);
+
+// Where does a knee or an elbow go? We know where the hip and ankle are, and
+// the lengths of the thigh and shin. The law of cosines (from school trig)
+// gives the only place the knee can be. "pole" says which way it bends:
+// knees bend forwards over the toes, elbows bend outwards.
+// Animators call this "inverse kinematics".
+function bendJoint(start, end, a, b, pole) {
+  const along = vSub(end, start);
+  const d = Math.min(vLen(along), (a + b) * 0.999);   // can't reach further than a straight limb
+  const dir = vNorm(along);
+  const x = (a * a - b * b + d * d) / (2 * d);        // how far along the line the joint sits
+  const h = Math.sqrt(Math.max(a * a - x * x, 0));    // how far it sticks out sideways
+  // The bending direction, made exactly at right angles to the limb
+  const out = vNorm(vSub(pole, vScale(dir, vDot(pole, dir))));
+  return walk(start, [dir, x], [out, h]);
+}
+
+// All the joints, in real metres. "shift" moves the whole batter sideways.
+function batterPose(rightHanded, shift) {
+  const S = STANCE;
+  const move = (p) => vec(p.x + shift, p.y, p.z);
+  const hips = bodyDirections(S.hipsOpen);
+  const chestDirs = bodyDirections(S.shouldersOpen);
+  const F = chestDirs.facing, L = chestDirs.left;
+
+  // --- Legs ---
+  const pelvis = move(S.pelvis);
+  const frontAnkle = move(S.frontAnkle), backAnkle = move(S.backAnkle);
+  const frontHip = walk(pelvis, [hips.left, 0.09]);         // hip joints 18 cm apart
+  const backHip = walk(pelvis, [hips.left, -0.09]);
+  // Toes point to the off side; the front foot is opened 25° towards the bowler
+  const frontToeDir = bodyDirections(25).facing, backToeDir = bodyDirections(0).facing;
+  const frontKnee = bendJoint(frontHip, frontAnkle, BONES.thigh, BONES.shin, frontToeDir);
+  const backKnee = bendJoint(backHip, backAnkle, BONES.thigh, BONES.shin, backToeDir);
+
+  // --- Body: leaning forward ~15° from the hips, like a sprinter getting ready ---
+  const waist = walk(pelvis, [UP, 0.14], [F, 0.03]);
+  const chest = walk(pelvis, [UP, 0.34], [F, 0.08]);
+  const neck = walk(pelvis, [UP, 0.50], [F, 0.13]);
+  const head = walk(neck, [UP, 0.19], [F, 0.03]);
+  const frontShoulder = walk(neck, [L, 0.19], [UP, -0.04]);   // shoulders 38 cm apart
+  const backShoulder = walk(neck, [L, -0.19], [UP, -0.04]);
+
+  // --- Bat and hands ---
+  const batToe = move(S.batToe);
+  const batDir = vNorm(vSub(move(S.topHand), batToe));
+  const batTop = walk(batToe, [batDir, BONES.batLength]);
+  const topHand = walk(batToe, [batDir, BONES.batLength * 0.94]);
+  const bottomHand = walk(batToe, [batDir, BONES.batLength * 0.81]);
+  const batShoulder = walk(batToe, [batDir, 0.58]);          // where the blade meets the handle
+
+  // --- Arms: front elbow points towards the bowler, back elbow down by the side ---
+  const frontElbow = bendJoint(frontShoulder, topHand, BONES.upperArm, BONES.forearm, vec(0.3, 0, -1));
+  const backElbow = bendJoint(backShoulder, bottomHand, BONES.upperArm, BONES.forearm, vec(0.4, -0.3, 1));
+
+  const pose = {
+    pelvis, frontHip, backHip, frontKnee, backKnee, frontAnkle, backAnkle,
+    frontHeel: walk(frontAnkle, [frontToeDir, -0.06], [UP, -0.05]),
+    frontToe: walk(frontAnkle, [frontToeDir, 0.18], [UP, -0.06]),
+    backHeel: walk(backAnkle, [backToeDir, -0.06], [UP, -0.05]),
+    backToe: walk(backAnkle, [backToeDir, 0.18], [UP, -0.06]),
+    // Pads go from the top of the shoe to ~16 cm above the knee, along the shin
+    frontPadTop: walk(frontKnee, [vNorm(vSub(frontKnee, frontAnkle)), 0.16]),
+    backPadTop: walk(backKnee, [vNorm(vSub(backKnee, backAnkle)), 0.16]),
+    waist, chest, neck, head, frontShoulder, backShoulder, frontElbow, backElbow,
+    batToe, batTop, batShoulder, topHand, bottomHand,
+  };
+  // Mirror every point for a left-hander: their off side is the other way
+  const side = rightHanded ? 1 : -1;
+  for (const key in pose) pose[key] = vec(pose[key].x * side, pose[key].y, pose[key].z);
+  pose.side = side;
+  return pose;
+}
+
+// ---------- 7. Does the ball hit the batter? ----------
+// The legs and the bat as "capsules": a line between two joints, with a thickness.
+// The ball touches one when the distance from the ball's centre to that line
+// is less than (ball radius + part thickness).
+function bodyParts(pose) {
+  const parts = [];
+  for (const leg of ["front", "back"]) {
+    const ankle = pose[leg + "Ankle"], knee = pose[leg + "Knee"], hip = pose[leg + "Hip"];
+    parts.push({ leg, a: pose[leg + "Heel"], b: pose[leg + "Toe"], r: 0.05 });   // shoe
+    parts.push({ leg, a: ankle, b: pose[leg + "PadTop"], r: 0.09 });             // pad over the shin
+    parts.push({ leg, a: knee, b: hip, r: 0.085 });                              // thigh
+  }
+  parts.push({ leg: null, a: pose.batToe, b: pose.batTop, r: 0.055 });          // the bat
+  return parts;
+}
+
+// Shortest distance from point p to the line segment from a to b
+function distanceToSegment(p, a, b) {
+  const ab = vSub(b, a);
+  const f = Math.min(Math.max(vDot(vSub(p, a), ab) / vDot(ab, ab), 0), 1);
+  return vLen(vSub(p, vMix(a, b, f)));
 }
 
 // When does the ball's centre reach a given distance z down the pitch?
@@ -194,35 +310,30 @@ function timeAtZ(ball, z) {
   return ball.timeToPitch + (z - ball.pitchZ) / ball.speedAfter;
 }
 
-// Does this ball hit a pad? If yes, store everything about the impact and
-// return true. If it misses both pads, return false (newDelivery tries again).
+// Move the ball along its path in tiny steps (0.2 ms, under 1 cm) and stop at
+// the first step where it touches a leg or the bat.
+// Hits a leg after bouncing → store the impact and return true.
+// Hits the bat, hits a leg on the full, or misses everything → return false,
+// and newDelivery() bowls another ball.
 function addPadImpact(ball) {
-  const side = ball.rightHanded ? 1 : -1;      // turns "towards off" into real x
   const shift = randomBetween(-STANCE.standShift, STANCE.standShift);
-
-  // Too full: it would hit the front pad before bouncing. Not this game's kind of ball.
-  if (ball.pitchZ > STANCE.frontPadZ - 0.1) return false;
-
-  // The front pad is nearer the bowler, so check it first, then the back pad.
-  const pads = [
-    { name: "front", z: STANCE.frontPadZ, centre: frontPadCentre },
-    { name: "back", z: STANCE.backPadZ, centre: backPadCentre },
-  ];
-  for (const pad of pads) {
-    // The FRONT of the ball touches the pad when its centre is one radius short of it
-    const t = timeAtZ(ball, pad.z - BALL_RADIUS);
+  const pose = batterPose(ball.rightHanded, shift);
+  const parts = bodyParts(pose);
+  const tEnd = timeAtZ(ball, PITCH_LENGTH);
+  for (let t = timeAtZ(ball, 18.3); t < tEnd; t += 0.0002) {
     const p = ballAt(ball, t);
-    const towardsOff = p.x * side;
-    const onThePad = Math.abs(towardsOff - pad.centre(p.y, shift)) <= PAD_HALF_WIDTH;
-    if (onThePad && p.y < LEG_TOP) {
+    for (const part of parts) {
+      if (distanceToSegment(p, part.a, part.b) > part.r + BALL_RADIUS) continue;
+      if (part.leg === null) return false;           // the bat got it: no appeal
+      if (t <= ball.timeToPitch) return false;       // hit the pad before bouncing: not this game's ball
       // "..." copies every key of p into the new object: { t, x, y, z }
-      ball.impact = { t, ...p, pad: pad.name };
-      ball.batter = { shift };
+      ball.impact = { t, ...p, pad: part.leg };
+      ball.batter = { shift, pose };
       finishImpact(ball);
       return true;
     }
   }
-  return false;   // past both pads (or into the bat): not an LBW appeal
+  return false;   // past everything: not an LBW appeal
 }
 
 // Once we know the impact: the ball-tracking path and the bounce off the pad

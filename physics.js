@@ -55,8 +55,20 @@ function makeRandom(seed) {
 }
 
 // ---------- 3. Making a random delivery ----------
-// Returns an object { ... }, which is JavaScript's version of a Python dict.
+// Every ball in this game is an LBW appeal, so it must hit a pad. We keep
+// bowling random balls until one does, and throw the others away (they'd have
+// hit the bat or gone past). Like re-rolling dice until you get a hit.
+// Most tries succeed within 2 or 3 goes, so this is instant.
 function newDelivery() {
+  while (true) {
+    const ball = randomDelivery();
+    if (addPadImpact(ball)) return ball;   // section 5: did it hit a pad?
+  }
+}
+
+// One random ball, before we know if it hits a pad.
+// Returns an object { ... }, which is JavaScript's version of a Python dict.
+function randomDelivery() {
   // --- Who's batting and bowling? ---
   const rightHanded = chance(0.7);        // most batters are right-handed
   const rightArm = chance(0.75);          // most bowlers bowl right-arm
@@ -115,14 +127,12 @@ function newDelivery() {
 
   // { rightHanded, ... } is shorthand for { rightHanded: rightHanded, ... },
   // like dict(rightHanded=rightHanded, ...) in Python.
-  const ball = {
+  return {
     rightHanded, rightArm, overWicket,
     speedKmh, releaseX, releaseY, releaseZ, pitchX, pitchZ,
     speed, timeToPitch, sideSpeed, upSpeed,
     upSpeedAfter, speedAfter, sideSpeedAfter, endTime,
   };
-  addPadImpact(ball);   // section 5: where the batter's front pad stops it
-  return ball;
 }
 
 // ---------- 4. Where is the ball t seconds after release? ----------
@@ -146,36 +156,80 @@ function ballAt(ball, t) {
 // ballAt() is the ball's path IF NOTHING WERE IN THE WAY. That's exactly what
 // ball-tracking predicts, so the Day 4 review will use it after the impact too.
 
-// ---------- 5. The batter's front pad, and the impact ----------
-// The batter always plays a forward defensive: a big step forward with the
-// front leg. In this game every ball beats the bat and hits that front pad.
-// So instead of moving the ball to the pad, we put the pad where the ball goes,
-// the way a real batter steps towards the line of the ball (never perfectly).
+// ---------- 5. The batter's stance, and where the ball hits a pad ----------
+// The batter plays the same textbook forward defensive every ball: a normal
+// step forward (feet about 65 cm apart), front pad in line with off stump,
+// back foot just inside the crease. Only where they stand changes, by a few cm.
+// batter.js draws the body from these same numbers, so the drawing and the
+// physics always agree.
+//
+// Sideways numbers here are "metres towards the batter's OFF side" from middle
+// stump, so one set of numbers works for right- and left-handers (mirrored).
+const STANCE = {
+  frontPadX: 0.06,     // front pad: in line with off stump (off stump is 0.095)
+  frontPadZ: 18.45,    // front of the front pad: 1.67 m in front of the stumps
+  backFootX: -0.15,    // back foot: just leg side of middle stump
+  backFootZ: 19.2,     // just inside the popping crease (18.9)
+  backPadZ: 19.03,     // front of the back pad
+  standShift: 0.03,    // each ball they stand up to 3 cm further to off or leg
+};
 const PAD_HALF_WIDTH = 0.11;     // a pad seen from the front is about 22 cm wide
-const BACK_FOOT_Z = 19.2;        // back foot stays just inside the popping crease
+const LEG_TOP = 0.75;            // pad plus lower thigh: anything higher misses the leg
 
+// Each shin leans a little (the knee is not straight above the ankle), so
+// where the pad's middle is depends on the height. These match batter.js.
+function frontPadCentre(y, shift) {
+  const up = Math.min(Math.max((y - 0.1) / 0.4, 0), 1);   // 0 at the ankle, 1 at the knee
+  return STANCE.frontPadX + shift + 0.03 * up;
+}
+function backPadCentre(y, shift) {
+  const up = Math.min(Math.max((y - 0.1) / 0.37, 0), 1);
+  return STANCE.backFootX + shift + 0.08 * up;
+}
+
+// When does the ball's centre reach a given distance z down the pitch?
+// time = distance / speed, before or after the bounce.
+function timeAtZ(ball, z) {
+  if (z <= ball.pitchZ) return (z - ball.releaseZ) / ball.speed;
+  return ball.timeToPitch + (z - ball.pitchZ) / ball.speedAfter;
+}
+
+// Does this ball hit a pad? If yes, store everything about the impact and
+// return true. If it misses both pads, return false (newDelivery tries again).
 function addPadImpact(ball) {
-  // 1. How far down the pitch does the front pad end up? A normal stride puts
-  //    the front of the pad about 1.9 m in front of the stumps...
-  let padZ = randomBetween(18.15, 18.35);
-  // ...but a batter steps to where the ball pitches, so the pad is always
-  // at least 30 cm past the bounce (no hitting the pad on the full)...
-  padZ = Math.max(padZ, ball.pitchZ + 0.3);
-  // ...and for a yorker they can't stride at all: keep the pad in front of the back foot.
-  padZ = Math.min(padZ, BACK_FOOT_Z - 0.35);
+  const side = ball.rightHanded ? 1 : -1;      // turns "towards off" into real x
+  const shift = randomBetween(-STANCE.standShift, STANCE.standShift);
 
-  // 2. When does the FRONT of the ball touch the pad? Same "distance / speed" as
-  //    endTime: the ball's centre has to reach padZ - BALL_RADIUS.
-  const impactTime = ball.timeToPitch + (padZ - BALL_RADIUS - ball.pitchZ) / ball.speedAfter;
-  const hit = ballAt(ball, impactTime);
-  // "..." copies every key of hit into the new object: { t, x, y, z }
-  ball.impact = { t: impactTime, ...hit };
+  // Too full: it would hit the front pad before bouncing. Not this game's kind of ball.
+  if (ball.pitchZ > STANCE.frontPadZ - 0.1) return false;
 
-  // 3. Where exactly is the pad sideways? Near the ball's line, a few cm off-centre.
-  //    ±7 cm keeps the whole ball on the 22 cm pad, never on the edge or the bat.
-  ball.batter = { padX: hit.x + randomBetween(-0.07, 0.07), padZ };
+  // The front pad is nearer the bowler, so check it first, then the back pad.
+  const pads = [
+    { name: "front", z: STANCE.frontPadZ, centre: frontPadCentre },
+    { name: "back", z: STANCE.backPadZ, centre: backPadCentre },
+  ];
+  for (const pad of pads) {
+    // The FRONT of the ball touches the pad when its centre is one radius short of it
+    const t = timeAtZ(ball, pad.z - BALL_RADIUS);
+    const p = ballAt(ball, t);
+    const towardsOff = p.x * side;
+    const onThePad = Math.abs(towardsOff - pad.centre(p.y, shift)) <= PAD_HALF_WIDTH;
+    if (onThePad && p.y < LEG_TOP) {
+      // "..." copies every key of p into the new object: { t, x, y, z }
+      ball.impact = { t, ...p, pad: pad.name };
+      ball.batter = { shift };
+      finishImpact(ball);
+      return true;
+    }
+  }
+  return false;   // past both pads (or into the bat): not an LBW appeal
+}
 
-  // 4. Where would the ball have gone without the pad? Ball-tracking for Day 4:
+// Once we know the impact: the ball-tracking path and the bounce off the pad
+function finishImpact(ball) {
+  const impactTime = ball.impact.t;
+
+  // 1. Where would the ball have gone without the pad? Ball-tracking for Day 4:
   //    the unblocked path from the impact until the ball's centre reaches the stumps.
   //    We store it but don't draw it.
   const stumpsTime = ball.timeToPitch + (PITCH_LENGTH - ball.pitchZ) / ball.speedAfter;
@@ -185,7 +239,7 @@ function addPadImpact(ball) {
   path.push(atStumps);
   ball.wouldHaveGone = { path, atStumps };
 
-  // 5. What the ball REALLY does after hitting the pad
+  // 2. What the ball REALLY does after hitting the pad
   ball.afterPad = bounceOffPad(ball);
 }
 

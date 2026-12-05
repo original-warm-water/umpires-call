@@ -103,19 +103,22 @@ function line3d(a, b, widthMetres, colour) {
 }
 
 // ---------- 4. The pose: a forward defensive ----------
-// All the joints, in metres. "side" turns our off-side-positive x into the real x.
+// All the joints, in metres. The pose is the SAME every ball: it comes from
+// STANCE in physics.js. Only "shift" (a few cm sideways) changes.
+// "side" turns our off-side-positive x into the real x.
 function batterPose(ball) {
   const side = ball.rightHanded ? 1 : -1;            // +1: off side is on the right of the screen
   const P = (x, y, z) => ({ x: x * side, y, z });   // a point, with x measured towards the off side
-  const fx = ball.batter.padX * side;                // front pad's line, in off-side metres
-  const fz = ball.batter.padZ;                       // front face of the front pad
-  const back = -0.15;                                // back foot: just leg side of middle stump
+  const shift = ball.batter.shift;
+  const fx = STANCE.frontPadX + shift;               // front pad's line, in off-side metres
+  const fz = STANCE.frontPadZ;                       // front face of the front pad
+  const back = STANCE.backFootX + shift;             // back foot's line
 
-  // Legs. The front leg has strided down the pitch with the knee bent over the
-  // toes; the back leg stays behind the crease, almost straight, heel lifting.
+  // Legs. The front leg has stepped down the pitch with the knee bent over the
+  // toes; the back leg stays behind the crease, almost straight.
   const frontAnkle = P(fx, 0.10, fz + 0.08);
   const frontKnee = P(fx + 0.03, 0.50, fz - 0.03);
-  const backAnkle = P(back, 0.10, BACK_FOOT_Z);
+  const backAnkle = P(back, 0.10, STANCE.backFootZ);
 
   // Hips: between the feet, nearer the front foot because the weight goes forward.
   // The batter stands side-on, so the two hip joints are one behind the other.
@@ -123,7 +126,7 @@ function batterPose(ball) {
   const hips = P(hipX, 0.86, fz + 0.30);
   const frontHip = add(hips, -0.03 * side, 0, -0.10);
   const backHip = add(hips, 0.05 * side, 0, 0.10);
-  const backKnee = P(back + 0.08, 0.47, (backHip.z + BACK_FOOT_Z) / 2 - 0.03);
+  const backKnee = P(back + 0.08, 0.47, (backHip.z + STANCE.backFootZ) / 2 - 0.03);
 
   // Body: leaning ~28° towards the bowler, so the head ends up over the front knee
   const waist = add(hips, 0.01 * side, 0.12, -0.06);

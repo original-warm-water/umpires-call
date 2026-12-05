@@ -79,3 +79,78 @@ button {
 button:active {
   transform: scale(0.97);
 }
+
+/* Stop phones waiting to see if a tap is a double-tap zoom: taps register instantly */
+button {
+  touch-action: manipulation;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* "Howzat?" and the result line */
+.message {
+  font-size: 1.1rem;
+  font-weight: 600;
+  min-height: 1.4em;
+}
+
+/* The decision area. "hidden" makes it invisible but keeps its space,
+   so the page doesn't jump when the buttons appear. */
+.decision {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hidden {
+  visibility: hidden;
+}
+
+/* The countdown: a bar that shrinks from full to empty, plus the seconds left */
+.timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.timer-track {
+  flex: 1;                /* take all the width the number doesn't need */
+  height: 8px;
+  background: var(--panel);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.timer-bar {
+  height: 100%;
+  width: 100%;            /* game.js shrinks this every frame */
+  background: var(--accent);
+}
+
+.timer-text {
+  font-weight: 600;
+  min-width: 1.5em;
+  text-align: right;
+}
+
+/* OUT and NOT OUT: two big buttons side by side, easy to hit with a thumb.
+   Same style for both, so the colour never hints at an answer. */
+.choices {
+  display: flex;
+  gap: 12px;
+}
+
+.choice {
+  flex: 1;                /* both buttons share the width equally */
+  min-height: 60px;
+  font-size: 1.3rem;
+  letter-spacing: 0.05em;
+  background: var(--panel);
+  color: var(--text);
+  border: 2px solid var(--accent);
+}

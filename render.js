@@ -785,7 +785,10 @@ function drawStumps(z) {
 }
 
 // ---------- 10. Painting the background (once per delivery) ----------
-function renderBackground() {
+// The batter never moves during a delivery, so they're part of the background
+// too. That's why this needs the ball: it says which way round the batter stands
+// and where the front pad goes.
+function renderBackground(ball) {
   pen = bgCtx;
   sceneryRandom = makeRandom(20251218);   // same seed → same crowd, clouds, pitch every time
 
@@ -801,8 +804,10 @@ function renderBackground() {
   drawSightscreen();
   drawGroundTexture(pitchTexture, PITCH_TEX);   // the pitch itself
   drawCreases();
+  drawBatterShadow(ball);      // batter.js
   drawStumpShadows(PITCH_LENGTH);
   drawStumps(PITCH_LENGTH);    // batter's stumps
+  drawBatter(ball);            // batter.js: in front of the stumps, so drawn after them
 
   pen = ctx;
 }
@@ -827,12 +832,6 @@ function makeDust(ball) {
     });
   }
   return dust;
-}
-
-// How long the animation runs: until the ball reaches the stumps AND the dust settles
-const DUST_TIME = 0.6;
-function animationEnd(ball) {
-  return Math.max(ball.endTime, ball.timeToPitch + DUST_TIME);
 }
 
 // ---------- 12. Drawing each frame ----------
@@ -875,7 +874,7 @@ function drawDust(ball, dust, t) {
   }
 }
 
-function drawLabels() {
+function drawLabels(ball) {
   const legOnLeft = ball.rightHanded;
   pen.fillStyle = "rgba(20, 30, 20, 0.75)";
   pen.font = "bold 12px system-ui, sans-serif";
@@ -885,62 +884,24 @@ function drawLabels() {
   pen.fillText(legOnLeft ? "OFF" : "LEG", width - 10, height - 12);
 }
 
-function drawFrame() {
+// One frame of the picture, t seconds after the ball was released.
+// game.js decides WHEN to call this; render.js only knows HOW to draw.
+function drawFrame(ball, dust, t) {
   pen = ctx;
-  pen.drawImage(bgCanvas, 0, 0, width, height);   // the whole stadium in one go
-  const t = Math.min(ballTime, ball.endTime);     // the ball stops at the stumps
-  drawBall(ballAt(ball, t));
-  drawDust(ball, dust, ballTime);                       // dust keeps drifting after that
+  pen.drawImage(bgCanvas, 0, 0, width, height);   // stadium + batter in one go
+  drawBall(ballPositionAt(ball, t));             // physics.js: before AND after the pad
+  drawDust(ball, dust, t);
   drawStumpShadows(0);
   drawStumps(0);                                 // near stumps last: closest to us
-  drawLabels();
+  drawLabels(ball);
 }
 
-// ---------- 13. Animation ----------
-let ball = null;        // the current delivery (from physics.js)
-let dust = [];          // its dust puff
-let ballTime = 0;       // seconds since release
-let startTime = null;
-let animationId = null; // lets us cancel a delivery that's still in the air
-
-// The browser calls this ~60 times a second. "now" is in milliseconds.
-function frame(now) {
-  if (startTime === null) startTime = now;   // the ball leaves the hand on the first frame
-  ballTime = Math.min((now - startTime) / 1000, animationEnd(ball));
-  drawFrame();
-  if (ballTime < animationEnd(ball)) animationId = requestAnimationFrame(frame);
-}
-
-function describe(ball) {
-  const bat = ball.rightHanded ? "Right-hand bat" : "Left-hand bat";
-  const arm = ball.rightArm ? "right-arm" : "left-arm";
-  const side = ball.overWicket ? "over" : "around";
-  return Math.round(ball.speedKmh) + " km/h · " + arm + " " + side + " · " + bat;
-}
-
-function bowl() {
-  cancelAnimationFrame(animationId);   // if you click mid-delivery, stop the old ball
-  ball = newDelivery();
-  dust = makeDust(ball);
-  renderBackground();
-  ballTime = 0;
-  startTime = null;
-  info.textContent = describe(ball);
-  animationId = requestAnimationFrame(frame);
-}
-
-// ---------- 14. Start ----------
-resize();
-// Paint the pitch and grass textures once (they never change)
-sceneryRandom = makeRandom(7);
-pitchTexture = makePitchTexture();
-grassTexture = makeGrassTexture();
-bowl();
-document.getElementById("bowl-btn").addEventListener("click", bowl);
-
-// If the window changes size (or a phone rotates), repaint everything at the new size
-window.addEventListener("resize", function () {
+// ---------- 13. Start ----------
+// Paint the pitch and grass textures once (they never change).
+// game.js calls this when the page loads, before the first ball.
+function setupRender() {
   resize();
-  renderBackground();
-  drawFrame();
-});
+  sceneryRandom = makeRandom(7);
+  pitchTexture = makePitchTexture();
+  grassTexture = makeGrassTexture();
+}

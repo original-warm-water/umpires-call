@@ -10,19 +10,37 @@
 <body>
   <header>
     <h1>Umpire's Call</h1>
-    <p class="tagline">Day 1: umpire's view</p>
+    <p class="tagline">Day 3: batter, appeal and decision</p>
   </header>
 
   <main>
     <!-- The canvas is a blank rectangle we draw pixels on from JavaScript -->
     <canvas id="pitch"></canvas>
-    <!-- Filled in by render.js with the speed of each ball -->
+    <!-- Filled in by game.js with the speed of each ball -->
     <p id="info" class="info"></p>
-    <button id="bowl-btn">Bowl again</button>
+    <!-- "Howzat?", then what you decided -->
+    <p id="message" class="message"></p>
+
+    <!-- Shown only while you're deciding. "hidden" keeps its space so nothing jumps. -->
+    <section id="decision" class="decision hidden">
+      <div class="timer">
+        <div class="timer-track"><div id="timer-bar" class="timer-bar"></div></div>
+        <span id="timer-text" class="timer-text">6</span>
+      </div>
+      <div class="choices">
+        <button id="out-btn" class="choice">OUT</button>
+        <button id="not-out-btn" class="choice">NOT OUT</button>
+      </div>
+    </section>
+
+    <!-- TEMPORARY, for testing only: the real game has 6 balls a day (Day 5) -->
+    <button id="next-btn" hidden>Next ball</button>
   </main>
 
-  <!-- Load the scripts last, so the canvas above already exists when it runs -->
+  <!-- Load the scripts last, so the canvas above already exists when they run -->
   <script src="physics.js"></script>   <!-- the ball maths: must load first -->
   <script src="render.js"></script>    <!-- the drawing, uses physics.js -->
+  <script src="batter.js"></script>    <!-- drawing the batter, uses render.js -->
+  <script src="game.js"></script>      <!-- the flow: uses everything, so it goes last -->
 </body>
 </html>

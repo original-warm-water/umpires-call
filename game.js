@@ -2,6 +2,7 @@
 //
 // The game is always in exactly one STATE (programmers call this a "state machine"):
 //   "ready"     the batter is waiting at the crease; nothing moves until you tap Next ball
+//   "intro"     a pause, then the bowler runs in and bowls (intro.js)
 //   "bowling"   the ball is on its way; no buttons yet
 //   "deciding"  it hit the pad and the bowler appeals: OUT / NOT OUT, 6 s countdown
 //   "decided"   decision made (or time ran out); the ball rolls away for a moment
@@ -13,6 +14,7 @@
 //   physics.js  where the ball is (newDelivery, ballAt, ballPositionAt)
 //   render.js   drawing the ground, stumps and ball (drawFrame)
 //   batter.js   drawing the batter
+//   intro.js    the bowler running in before each ball (optional: the game works without it)
 //   review.js   the third umpire's ball-tracking replay
 //   game.js     this file: timing, buttons, what happens next. Loaded LAST,
 //               because it uses all the others.
@@ -52,6 +54,7 @@ function describe(ball) {
 function prepareBall() {
   cancelAnimationFrame(animationId);   // stop the old ball's animation, if any
   stopReview();                        // and the old review
+  if (typeof stopIntro === "function") stopIntro();   // and the bowler, if intro.js is loaded
   ball = newDelivery();
   dust = makeDust(ball);
   renderBackground(ball);              // stadium + this ball's batter
@@ -65,18 +68,29 @@ function prepareBall() {
   drawStill(ball);                     // render.js: the scene with no ball in it
 }
 
-function bowl() {
+// releaseAt = the exact time (ms) the ball left the hand, from intro.js.
+// Without it, the ball leaves the hand on the first frame.
+function bowl(releaseAt = null) {
   nextButton.hidden = true;
   state = "bowling";
-  releaseTime = null;
+  releaseTime = releaseAt;
   animationId = requestAnimationFrame(frame);
 }
 
 // What "Next ball" does: on the first ball, the batter is already waiting, so
 // just bowl. After that, set up a fresh ball (new batter position) and bowl it.
+// If intro.js is loaded, the bowler runs in first and calls bowl() at release.
+// typeof checks whether a function exists (like hasattr in Python), so deleting
+// intro.js just means the ball is bowled straight away.
 function nextBall() {
   if (state !== "ready") prepareBall();
-  bowl();
+  nextButton.hidden = true;
+  if (typeof playIntro === "function") {
+    state = "intro";
+    playIntro(ball, bowl);
+  } else {
+    bowl();
+  }
 }
 
 // ---------- 2. Every frame (~60 times a second) ----------
@@ -85,6 +99,7 @@ function frame(now) {
   if (releaseTime === null) releaseTime = now;   // the ball leaves the hand on the first frame
   lastT = (now - releaseTime) / 1000;            // ms → seconds
   drawFrame(ball, dust, lastT);
+  if (typeof drawBowlerAfterRelease === "function") drawBowlerAfterRelease(ball, lastT);   // intro.js
 
   // The ball has reached the pad: the bowler appeals
   if (state === "bowling" && lastT >= ball.impact.t) {
@@ -204,7 +219,7 @@ window.addEventListener("resize", function () {
     return;
   }
   renderBackground(ball);
-  if (state === "ready") drawStill(ball);
+  if (state === "ready" || state === "intro") drawStill(ball);   // the intro repaints itself next frame
   else drawFrame(ball, dust, lastT);
 });
 

@@ -326,7 +326,6 @@ function drawTrackingFront(ball, progress) {
     drawRing(p.sx, p.sy, Math.max(BALL_RADIUS * 1.6 * p.size, 5), PREDICTED_COLOUR);
   }
   drawLabels(ball);       // LEG / OFF
-  drawCaption("UMPIRE'S VIEW");
 }
 
 // ---------- 5. Side view ----------

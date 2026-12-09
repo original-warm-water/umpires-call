@@ -15,8 +15,6 @@
 // All the way through, a DRS panel in the top left shows your ORIGINAL
 // DECISION, then Wickets / Impact / Pitching in red or green as they're reached.
 // The decision itself comes from reviewBall() in physics.js. This file only draws.
-// It's all shown as if on the stadium's giant screen: a dark surround, a thin
-// frame with a soft glow, and faint LED lines over the picture (section 7).
 //
 // Uses: physics.js (ballAt, timeAtZ, reviewBall, sizes), render.js (project,
 // groundQuad, groundOval, drawStumps, renderBackground, canvas sizes).
@@ -81,7 +79,6 @@ function startReview(ball, onDone) {
 
   const result = reviewBall(ball);
   review = { ball, result, plan: reviewPlan(ball, result), snapshot, onDone, startTime: null, elapsed: 0 };
-  canvas.classList.add("big-screen");   // style.css: a soft glow round the canvas
   paintReviewBackground(ball);
   review.anim = requestAnimationFrame(reviewFrame);
 }
@@ -96,7 +93,6 @@ function skipReview() {
 function stopReview() {
   if (review) cancelAnimationFrame(review.anim);
   review = null;
-  canvas.classList.remove("big-screen");
 }
 
 // ---------- 2. Every frame ----------
@@ -112,25 +108,10 @@ function reviewFrame(now) {
 }
 
 // What to draw at review.elapsed seconds. Also used to repaint after a resize.
-// The giant screen goes round the outside; the review itself is drawn exactly
-// as before, just shrunk to fit inside it (drawReviewPicture).
 function drawReviewFrame() {
   if (!review) return;
   pen = ctx;
-  const S = screenRect();
-  const dpr = window.devicePixelRatio || 1;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawScreenSurround(S);
-  // "Clip": the canvas ignores any drawing outside the screen. save() remembers
-  // the settings before, restore() puts them back (and removes the clip).
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(S.x, S.y, S.w, S.h);
-  ctx.clip();
-  setZoom(ctx, false);              // everything from here on is shrunk onto the screen
   drawReviewPicture();
-  ctx.restore();
-  drawScreenGlass(S);
 }
 
 function drawReviewPicture() {
@@ -280,15 +261,10 @@ function zoomShift() {
   const f = project(0, 0, FOCUS_Z);   // where the focus point is without zoom
   return { x: width / 2 - f.sx * REVIEW_ZOOM, y: height * FOCUS_Y - f.sy * REVIEW_ZOOM };
 }
-// On the visible canvas, the picture is also shrunk onto the giant screen:
-//   real pixel = (point × zoom + shift) × screen scale + screen position
-// (the background canvas is painted full size, so it skips that step).
 function setZoom(context, on) {
   const dpr = window.devicePixelRatio || 1;   // as in render.js's resize()
   const z = on ? REVIEW_ZOOM : 1, s = on ? zoomShift() : { x: 0, y: 0 };
-  const S = context === ctx ? screenRect() : { scale: 1, ox: 0, oy: 0 };
-  context.setTransform(dpr * z * S.scale, 0, 0, dpr * z * S.scale,
-                       dpr * (s.x * S.scale + S.ox), dpr * (s.y * S.scale + S.oy));
+  context.setTransform(dpr * z, 0, 0, dpr * z, dpr * s.x, dpr * s.y);
 }
 // The same sum by hand, for labels: we want the text itself NOT magnified
 function zoomed(p) {
@@ -611,68 +587,4 @@ function drawBanner(big, small, top) {
   ctx.fillStyle = "#8b949e";
   ctx.font = Math.round(Math.min(width * 0.035, 16)) + "px system-ui, sans-serif";
   ctx.fillText(small, width / 2, y + h * 0.8);
-}
-
-// ---------- 7. The giant screen ----------
-// The screen fills the canvas, less a thin dark margin all round. The review
-// is drawn for the whole canvas, so we shrink it by "scale" to the screen's
-// width and centre it top to bottom (a sliver of sky and grass gets cut off).
-function screenRect() {
-  const m = Math.round(Math.max(width * 0.03, 8));
-  const S = { x: m, y: m, w: width - 2 * m, h: height - 2 * m };
-  S.scale = S.w / width;
-  S.ox = S.x;
-  S.oy = S.y + (S.h - height * S.scale) / 2;
-  return S;
-}
-
-// A rectangle with rounded corners, as a path (fill or stroke it afterwards)
-function roundRectPath(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-// The dark stadium round the screen, and light spilling out from the screen.
-// shadowBlur draws a blurred copy of a shape behind it: that's the glow.
-// It's measured in real pixels, so it's multiplied by the pixel density.
-function drawScreenSurround(S) {
-  ctx.fillStyle = "#05070b";
-  ctx.fillRect(0, 0, width, height);
-  ctx.save();
-  ctx.shadowColor = "rgba(110, 180, 255, 0.45)";
-  ctx.shadowBlur = 22 * (window.devicePixelRatio || 1);
-  ctx.fillStyle = "#000000";
-  roundRectPath(S.x - 3, S.y - 3, S.w + 6, S.h + 6, 7);
-  ctx.fill();
-  ctx.restore();
-}
-
-// On top of the picture: faint LED lines every 3 pixels, then the thin
-// metal frame. A "pattern" is a tiny picture repeated like wallpaper; made once.
-let scanPattern = null;
-function drawScreenGlass(S) {
-  if (!scanPattern) {
-    const tile = document.createElement("canvas");
-    tile.width = 1;
-    tile.height = 3;
-    const t = tile.getContext("2d");
-    t.fillStyle = "rgba(0, 0, 0, 0.16)";
-    t.fillRect(0, 2, 1, 1);
-    scanPattern = ctx.createPattern(tile, "repeat");
-  }
-  ctx.fillStyle = scanPattern;
-  ctx.fillRect(S.x, S.y, S.w, S.h);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#2b313b";
-  roundRectPath(S.x - 1.5, S.y - 1.5, S.w + 3, S.h + 3, 6);
-  ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
-  roundRectPath(S.x + 0.5, S.y + 0.5, S.w - 1, S.h - 1, 5);
-  ctx.stroke();
 }

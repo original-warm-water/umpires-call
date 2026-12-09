@@ -202,30 +202,52 @@ function drsChecks(result) {
 
 // shown = which checks to fill in, e.g. { pitching: true }. The others get an empty box.
 function drawDrsPanel(ball, result, shown) {
-  const x = 10, labelW = 104, valueW = 86, rowH = 20, gap = 3;
-  let y = 10;
-  ctx.font = "bold 10px system-ui, sans-serif";
+  const x = 10, rowH = 20, gap = 3, pad = 8;
+  const checks = drsChecks(result);
   ctx.textBaseline = "middle";
 
-  function row(label, value, colour) {
+  // Box widths come from the text itself (measureText = how wide it will be
+  // in pixels), so the longest words always fit, whatever the font.
+  ctx.font = "bold 10px system-ui, sans-serif";
+  const labelW = Math.max(...checks.map(c => ctx.measureText(c.label).width)) + 2 * pad;
+  const valueW = Math.max(...["OUTSIDE LEG", "OUTSIDE OFF", "HITTING", "MISSING"]
+                    .map(v => ctx.measureText(v).width)) + 2 * pad;
+  const panelW = labelW + valueW;
+
+  // Your decision gets its own card on top: a small label, and the decision
+  // underneath in bigger letters, with a green accent bar down the left
+  let y = 10;
+  const cardH = 36;
+  ctx.fillStyle = "rgba(14, 17, 22, 0.9)";
+  ctx.fillRect(x, y, panelW, cardH);
+  ctx.fillStyle = "#3fb950";
+  ctx.fillRect(x, y, 3, cardH);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#8b949e";
+  ctx.font = "bold 9px system-ui, sans-serif";
+  ctx.fillText("ORIGINAL DECISION", x + pad + 2, y + 11);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText(ball.decision === null ? "NONE" : ball.decision, x + pad + 2, y + 25);
+  y += cardH + 6;   // a small gap between your decision and the checks
+
+  // The three checks: name on the left, result on the right in green or red
+  ctx.font = "bold 10px system-ui, sans-serif";
+  for (const c of checks) {
+    const on = shown[c.key];
     ctx.fillStyle = "rgba(14, 17, 22, 0.88)";
     ctx.fillRect(x, y, labelW, rowH);
-    ctx.fillStyle = colour;
+    ctx.fillStyle = on ? (c.notOut ? DRS_GREEN : DRS_RED) : "rgba(48, 54, 61, 0.6)";
     ctx.fillRect(x + labelW, y, valueW, rowH);
     ctx.textAlign = "left";
     ctx.fillStyle = "#c9d1d9";
-    ctx.fillText(label, x + 7, y + rowH / 2);
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(value, x + labelW + valueW / 2, y + rowH / 2);
+    ctx.fillText(c.label, x + pad, y + rowH / 2);
+    if (on) {
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(c.value, x + labelW + valueW / 2, y + rowH / 2);
+    }
     y += rowH + gap;
-  }
-
-  row("ORIGINAL DECISION", ball.decision === null ? "NONE" : ball.decision, "#30363d");
-  y += 5;   // a small gap between your decision and the checks
-  for (const c of drsChecks(result)) {
-    if (shown[c.key]) row(c.label, c.value, c.notOut ? DRS_GREEN : DRS_RED);
-    else row(c.label, "", "rgba(48, 54, 61, 0.6)");
   }
   ctx.textBaseline = "alphabetic";   // put it back as the rest of the drawing expects
 }

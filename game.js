@@ -29,6 +29,7 @@ const outButton = document.getElementById("out-btn");
 const notOutButton = document.getElementById("not-out-btn");
 const nextButton = document.getElementById("next-btn");
 const verdictBox = document.getElementById("verdict");
+const skipButton = document.getElementById("skip-btn");
 
 let state = "ready";
 let ball = null;          // the current delivery, from physics.js
@@ -58,6 +59,7 @@ function prepareBall() {
   message.textContent = "";
   message.className = "message";       // remove the right/wrong colour
   verdictBox.hidden = true;
+  skipButton.hidden = true;
   decisionBox.classList.add("hidden"); // classList = the tag's CSS classes
   state = "ready";
   drawStill(ball);                     // render.js: the scene with no ball in it
@@ -147,11 +149,13 @@ function startTheReview() {
   state = "reviewing";
   message.textContent = "Decision reviewed: third umpire checking…";
   startReview(ball, showVerdict);      // review.js; calls showVerdict when it's done
+  skipButton.hidden = false;
 }
 
 // The third umpire's three checks, then the final decision, then were you right?
 function showVerdict(result) {
   state = "done";
+  skipButton.hidden = true;
   ball.review = result;
   ball.correct = ball.decision === result.decision;   // null (timed out) never matches
 
@@ -161,12 +165,12 @@ function showVerdict(result) {
   document.getElementById("v-wickets").textContent = w.hitting
     ? "Hitting"
     : capitalise(w.where) + " by " + (w.missBy * 100).toFixed(1) + " cm";
-  // Colour each check like the TV graphic (red = makes it NOT OUT), and
+  // Colour each check like the TV graphic (green = makes it NOT OUT, red = points to OUT), and
   // highlight the one that decided it: rule 3 = wickets, 2 = impact, 1 = pitching
   const ruleOf = { wickets: 3, impact: 2, pitching: 1 };
   for (const c of drsChecks(result)) {          // review.js
     const value = document.getElementById("v-" + c.key);
-    value.className = c.bad ? "bad" : "good";
+    value.className = c.notOut ? "not-out" : "out";
     value.parentElement.classList.toggle("decides", ruleOf[c.key] === result.rule);
   }
   document.getElementById("v-final").textContent = result.decision;
@@ -188,7 +192,8 @@ function capitalise(text) {
 // "() => decide('OUT')" is a tiny unnamed function, like Python's lambda: decide("OUT")
 outButton.addEventListener("click", () => decide("OUT"));
 notOutButton.addEventListener("click", () => decide("NOT OUT"));
-nextButton.addEventListener("click", nextBall);   // TEMPORARY: for testing only
+nextButton.addEventListener("click", nextBall);
+skipButton.addEventListener("click", skipReview);  // review.js   // TEMPORARY: for testing only
 
 // If the window changes size (or a phone rotates), repaint at the new size
 window.addEventListener("resize", function () {

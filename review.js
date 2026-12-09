@@ -9,7 +9,7 @@
 //   3. The same path in a SIDE VIEW, which shows its HEIGHT
 //   4. The final OUT / NOT OUT
 // All the way through, a DRS panel in the top left shows your ORIGINAL
-// DECISION, then Wickets / Impact / Pitching in green or red as they're reached.
+// DECISION, then Wickets / Impact / Pitching in red or green as they're reached.
 // The decision itself comes from reviewBall() in physics.js. This file only draws.
 //
 // Uses: physics.js (ballAt, timeAtZ, reviewBall, sizes), render.js (project,
@@ -54,6 +54,13 @@ function startReview(ball, onDone) {
   review.anim = requestAnimationFrame(reviewFrame);
 }
 
+// Skip: jump straight to the end. The next frame sees the review is over,
+// draws the finished picture (whole path, all checks, the decision) and
+// calls onDone, exactly as if you'd watched it all.
+function skipReview() {
+  if (review && review.elapsed < REVIEW_LENGTH) review.skipped = true;
+}
+
 function stopReview() {
   if (review) cancelAnimationFrame(review.anim);
   review = null;
@@ -62,7 +69,7 @@ function stopReview() {
 // ---------- 2. Every frame ----------
 function reviewFrame(now) {
   if (review.startTime === null) review.startTime = now;
-  review.elapsed = (now - review.startTime) / 1000;
+  review.elapsed = review.skipped ? REVIEW_LENGTH : (now - review.startTime) / 1000;
   drawReviewFrame();
   if (review.elapsed < REVIEW_LENGTH) {
     review.anim = requestAnimationFrame(reviewFrame);
@@ -113,19 +120,21 @@ function drawReviewFrame() {
 
 // ---------- 2b. The DRS panel, top left ----------
 // Like the TV graphic: the on-field umpire's ORIGINAL DECISION (yours), then
-// the three checks. Green = this check doesn't stop it being OUT.
-// Red = this check makes it NOT OUT (rules 1, 2 and 3 from CLAUDE.md).
+// the three checks.
+//   Green = this check makes it NOT OUT (rules 1, 2 and 3 from CLAUDE.md).
+//   Red   = this check points to OUT.
+// So a ball is OUT only when all three are red; any green means NOT OUT.
 const DRS_GREEN = "#238636", DRS_RED = "#c93c37";
 
 // The three checks in TV order, top to bottom. game.js uses this too.
 function drsChecks(result) {
   return [
     { key: "wickets", label: "WICKETS",
-      value: result.wickets.hitting ? "HITTING" : "MISSING", bad: !result.wickets.hitting },
+      value: result.wickets.hitting ? "HITTING" : "MISSING", notOut: !result.wickets.hitting },
     { key: "impact", label: "IMPACT",
-      value: result.impact.toUpperCase(), bad: result.impact === "outside off" },
+      value: result.impact.toUpperCase(), notOut: result.impact === "outside off" },
     { key: "pitching", label: "PITCHING",
-      value: result.pitching.toUpperCase(), bad: result.pitching === "outside leg" },
+      value: result.pitching.toUpperCase(), notOut: result.pitching === "outside leg" },
   ];
 }
 
@@ -153,7 +162,7 @@ function drawDrsPanel(ball, result, shown) {
   row("ORIGINAL DECISION", ball.decision === null ? "NONE" : ball.decision, "#30363d");
   y += 5;   // a small gap between your decision and the checks
   for (const c of drsChecks(result)) {
-    if (shown[c.key]) row(c.label, c.value, c.bad ? DRS_RED : DRS_GREEN);
+    if (shown[c.key]) row(c.label, c.value, c.notOut ? DRS_GREEN : DRS_RED);
     else row(c.label, "", "rgba(48, 54, 61, 0.6)");
   }
   ctx.textBaseline = "alphabetic";   // put it back as the rest of the drawing expects

@@ -201,6 +201,14 @@ button:disabled {
   color: var(--muted);
 }
 
-/* Each check's result, coloured like the TV graphic: red makes it NOT OUT */
-.verdict-row .good { color: #3fb950; }
-.verdict-row .bad { color: #f85149; }
+/* Each check's result, coloured like the TV graphic:
+   green makes it NOT OUT, red points to OUT */
+.verdict-row .not-out { color: #3fb950; }
+.verdict-row .out { color: #f85149; }
+
+/* Skip: a quiet outline button, so it doesn't compete with the review */
+.skip {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--muted);
+}

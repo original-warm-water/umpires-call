@@ -28,6 +28,7 @@ const REVIEW_HOLD_FRONT = 1.0; // pause on the finished umpire's view
 const REVIEW_HOLD_SIDE = 1.4;  // pause on the finished side view
 const BOUNCE_PAUSE = 0.5;      // the umpire's view freezes at the bounce...
 const TOP_HOLD = 2.2;          // ...then the pitching view from above, for this long
+const AFTER_BOUNCE_EXTRA = 0.5; // the tracking after the bounce takes this much longer (slower)
 
 // When each part starts depends on the ball: the path is drawn at a steady
 // speed, so a short ball reaches its bounce sooner. And a ball that pitched
@@ -44,9 +45,10 @@ function reviewPlan(ball, result) {
     return { frontStart, share, topStart, stopsAtPitching: true, end: topEnd };
   }
   const resume = topEnd;                                 // back to the umpire's view
-  const frontEnd = resume + REVIEW_DRAW * (1 - share);
+  const afterBounce = REVIEW_DRAW * (1 - share) + AFTER_BOUNCE_EXTRA;   // bounce → stumps, a bit slower
+  const frontEnd = resume + afterBounce;
   const sideStart = frontEnd + REVIEW_HOLD_FRONT;
-  return { frontStart, share, topStart, resume, sideStart, stopsAtPitching: false,
+  return { frontStart, share, topStart, resume, afterBounce, sideStart, stopsAtPitching: false,
            end: sideStart + REVIEW_DRAW + REVIEW_HOLD_SIDE };
 }
 
@@ -142,7 +144,10 @@ function drawReviewPicture() {
   // Math.min/max keep a number between two limits (like numpy.clip).
   const clip = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
   let p = clip((e - plan.frontStart) / REVIEW_DRAW, 0, plan.share);
-  if (!plan.stopsAtPitching && e >= plan.resume) p = clip(plan.share + (e - plan.resume) / REVIEW_DRAW, 0, 1);
+  // After the bounce: the rest of the path (1 - share) spread over plan.afterBounce seconds
+  if (!plan.stopsAtPitching && e >= plan.resume) {
+    p = clip(plan.share + (1 - plan.share) * (e - plan.resume) / plan.afterBounce, 0, 1);
+  }
 
   if (e < plan.frontStart) {
     ctx.drawImage(review.snapshot, 0, 0, width, height);

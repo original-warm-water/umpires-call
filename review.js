@@ -132,7 +132,7 @@ function drsChecks(result) {
     { key: "wickets", label: "WICKETS",
       value: result.wickets.hitting ? "HITTING" : "MISSING", notOut: !result.wickets.hitting },
     { key: "impact", label: "IMPACT",
-      value: result.impact.toUpperCase(), notOut: result.impact === "outside off" },
+      value: result.impact.toUpperCase(), notOut: result.impact !== "in line" },
     { key: "pitching", label: "PITCHING",
       value: result.pitching.toUpperCase(), notOut: result.pitching === "outside leg" },
   ];

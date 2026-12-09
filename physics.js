@@ -460,7 +460,8 @@ function wicketsCheck(ball) {
 // The rules from CLAUDE.md, in order. The first rule that decides, decides.
 // No umpire's call: every ball gets a clear OUT or NOT OUT.
 //   rule 1: pitched outside leg                       → NOT OUT
-//   rule 2: impact outside off (batter plays a shot)  → NOT OUT
+//   rule 2: impact outside leg, or outside off
+//           (batter plays a shot)                     → NOT OUT
 //   rule 3: hitting the stumps → OUT, missing → NOT OUT
 function reviewBall(ball) {
   const pitching = lineOf(ball, ball.pitchX);
@@ -469,8 +470,9 @@ function reviewBall(ball) {
   let out, rule, reason;
   if (pitching === "outside leg") {
     out = false; rule = 1; reason = "Pitched outside leg";
-  } else if (impact === "outside off") {
-    out = false; rule = 2; reason = "Impact outside off";
+  } else if (impact !== "in line") {
+    // "outside leg" → "Impact outside leg", "outside off" → "Impact outside off"
+    out = false; rule = 2; reason = "Impact " + impact;
   } else if (wickets.hitting) {
     out = true; rule = 3; reason = "Hitting the stumps";
   } else {

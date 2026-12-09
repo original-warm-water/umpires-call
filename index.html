@@ -10,7 +10,7 @@
 <body>
   <header>
     <h1>Umpire's Call</h1>
-    <p class="tagline">Day 3: batter, appeal and decision</p>
+    <p class="tagline">Day 4: the third umpire reviews your call</p>
   </header>
 
   <main>
@@ -20,6 +20,14 @@
     <p id="info" class="info"></p>
     <!-- "Howzat?", then what you decided -->
     <p id="message" class="message"></p>
+
+    <!-- The third umpire's verdict, filled in by game.js after the review -->
+    <section id="verdict" class="verdict" hidden>
+      <div class="verdict-row"><span>Pitching</span><span id="v-pitching"></span></div>
+      <div class="verdict-row"><span>Impact</span><span id="v-impact"></span></div>
+      <div class="verdict-row"><span>Wickets</span><span id="v-wickets"></span></div>
+      <p class="verdict-final"><span id="v-final"></span><span id="v-reason" class="verdict-reason"></span></p>
+    </section>
 
     <!-- TEMPORARY, for testing only: the real game has 6 balls a day (Day 5) -->
     <button id="next-btn" hidden>Next ball</button>
@@ -41,6 +49,7 @@
   <script src="physics.js"></script>   <!-- the ball maths: must load first -->
   <script src="render.js"></script>    <!-- the drawing, uses physics.js -->
   <script src="batter.js"></script>    <!-- drawing the batter, uses render.js -->
+  <script src="review.js"></script>    <!-- the third umpire's replay, uses physics + render -->
   <script src="game.js"></script>      <!-- the flow: uses everything, so it goes last -->
 </body>
 </html>

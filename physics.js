@@ -417,3 +417,64 @@ function ballPositionAt(ball, t) {
   const step = Math.floor((t - ball.impact.t) / PAD_STEP);
   return ball.afterPad[Math.min(step, ball.afterPad.length - 1)];
 }
+
+// ---------- 8. The third umpire: the decision rules ----------
+// The whole wicket, seen from the front, is a rectangle:
+//   22.86 cm wide (11.43 cm either side of middle stump)
+//   71.1 cm stumps + 1.27 cm of bail sticking up on top
+const WICKET_HALF_WIDTH = STUMP_SPACING + STUMP_THICKNESS / 2;   // 0.1143 m
+const WICKET_TOP = STUMP_HEIGHT + 0.0127;                        // 0.7237 m
+
+// Is a sideways position "in line" with the stumps, or outside off or leg?
+// Same idea as the wickets rule: ANY part of the ball in line counts as in line.
+// So the ball's CENTRE must be more than (half the wicket + the ball's radius)
+// from middle stump to be outside the line.
+function lineOf(ball, x) {
+  const leg = ball.rightHanded ? -1 : 1;    // which way is the leg side (as in randomDelivery)
+  const towardsLeg = x * leg;               // + = towards leg, - = towards off, for both hands
+  const edge = WICKET_HALF_WIDTH + BALL_RADIUS;
+  if (towardsLeg > edge) return "outside leg";
+  if (towardsLeg < -edge) return "outside off";
+  return "in line";
+}
+
+// Would the ball have hit the wicket? Look at the ball's centre at the moment it
+// reaches the stumps (ball.wouldHaveGone.atStumps, from finishImpact).
+// The ball is a circle, the wicket a rectangle. They touch when the gap from
+// the centre to the nearest point of the rectangle is no more than the radius.
+//   sideGap: how far the centre is beyond the outside edge of the stumps (0 if within)
+//   overGap: how far the centre is above the bails (0 if below)
+// Pythagoras gives the gap to the nearest point (this handles the corners too).
+function wicketsCheck(ball) {
+  const p = ball.wouldHaveGone.atStumps;
+  const sideGap = Math.max(Math.abs(p.x) - WICKET_HALF_WIDTH, 0);
+  const overGap = Math.max(p.y - WICKET_TOP, 0);
+  const gap = Math.hypot(sideGap, overGap);   // Math.hypot(a, b) = √(a² + b²)
+  if (gap <= BALL_RADIUS) return { hitting: true, missBy: 0, where: "hitting" };
+  let where;
+  if (overGap >= sideGap) where = "going over";
+  else where = lineOf(ball, p.x) === "outside leg" ? "missing leg" : "missing off";
+  return { hitting: false, missBy: gap - BALL_RADIUS, where };
+}
+
+// The rules from CLAUDE.md, in order. The first rule that decides, decides.
+// No umpire's call: every ball gets a clear OUT or NOT OUT.
+//   rule 1: pitched outside leg                       → NOT OUT
+//   rule 2: impact outside off (batter plays a shot)  → NOT OUT
+//   rule 3: hitting the stumps → OUT, missing → NOT OUT
+function reviewBall(ball) {
+  const pitching = lineOf(ball, ball.pitchX);
+  const impact = lineOf(ball, ball.impact.x);
+  const wickets = wicketsCheck(ball);
+  let out, rule, reason;
+  if (pitching === "outside leg") {
+    out = false; rule = 1; reason = "Pitched outside leg";
+  } else if (impact === "outside off") {
+    out = false; rule = 2; reason = "Impact outside off";
+  } else if (wickets.hitting) {
+    out = true; rule = 3; reason = "Hitting the stumps";
+  } else {
+    out = false; rule = 3; reason = "Missing the stumps (" + wickets.where + ")";
+  }
+  return { out, decision: out ? "OUT" : "NOT OUT", rule, reason, pitching, impact, wickets };
+}

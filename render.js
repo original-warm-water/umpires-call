@@ -788,7 +788,9 @@ function drawStumps(z) {
 // The batter never moves during a delivery, so they're part of the background
 // too. That's why this needs the ball: it says which way round the batter stands
 // and where the front pad goes.
-function renderBackground(ball) {
+// withBatter = false paints the empty ground for the review: ball-tracking
+// removes the batter, so you can see the ball's path behind the pads.
+function renderBackground(ball, withBatter = true) {
   pen = bgCtx;
   sceneryRandom = makeRandom(20251218);   // same seed → same crowd, clouds, pitch every time
 
@@ -804,10 +806,10 @@ function renderBackground(ball) {
   drawSightscreen();
   drawGroundTexture(pitchTexture, PITCH_TEX);   // the pitch itself
   drawCreases();
-  drawBatterShadow(ball);      // batter.js
+  if (withBatter) drawBatterShadow(ball);   // batter.js
   drawStumpShadows(PITCH_LENGTH);
   drawStumps(PITCH_LENGTH);    // batter's stumps
-  drawBatter(ball);            // batter.js: in front of the stumps, so drawn after them
+  if (withBatter) drawBatter(ball);         // batter.js: in front of the stumps, so drawn after them
 
   pen = ctx;
 }

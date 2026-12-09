@@ -154,3 +154,49 @@ button:disabled {
   color: var(--text);
   border: 2px solid var(--accent);
 }
+
+/* Were you right? A tick or cross as well as the colour, so it doesn't rely on colour alone */
+.message.right { color: var(--accent); }
+.message.wrong { color: #f85149; }
+
+/* The third umpire's verdict: three checks, then the final decision */
+.verdict {
+  width: 100%;
+  max-width: 560px;
+  background: var(--panel);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* display: flex above would beat the "hidden" attribute, so say it again here */
+.verdict[hidden] { display: none; }
+
+.verdict-row {
+  display: flex;
+  justify-content: space-between;   /* name on the left, result on the right */
+  color: var(--muted);
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid transparent;
+}
+/* The check that decided it */
+.verdict-row.decides {
+  color: var(--text);
+  font-weight: 600;
+  border-left-color: var(--accent);
+}
+
+.verdict-final {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.verdict-reason {
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--muted);
+}

@@ -1,20 +1,24 @@
-// game.js — the FLOW of one ball: bowl → hit the pad → appeal → decide → wait.
+// game.js — the FLOW of one ball: bowl → hit the pad → appeal → decide → review.
 //
 // The game is always in exactly one STATE (programmers call this a "state machine"):
 //   "ready"     the batter is waiting at the crease; nothing moves until you tap Next ball
 //   "bowling"   the ball is on its way; no buttons yet
 //   "deciding"  it hit the pad and the bowler appeals: OUT / NOT OUT, 6 s countdown
-//   "waiting"   decision made (or time ran out); wait for the next ball
+//   "decided"   decision made (or time ran out); the ball rolls away for a moment
+//   "reviewing" the third umpire's ball-tracking replay (review.js)
+//   "done"      the verdict is shown; wait for the next ball
 // Every frame we check the state and do the right thing for it.
 //
 // Files and who does what:
 //   physics.js  where the ball is (newDelivery, ballAt, ballPositionAt)
 //   render.js   drawing the ground, stumps and ball (drawFrame)
 //   batter.js   drawing the batter
+//   review.js   the third umpire's ball-tracking replay
 //   game.js     this file: timing, buttons, what happens next. Loaded LAST,
 //               because it uses all the others.
 
 const DECISION_TIME = 6;   // seconds to decide, like a real umpire (tune in testing)
+const REVIEW_DELAY = 1.2;  // seconds between your decision and the review starting
 
 // The page elements we use. getElementById = find the tag with that id="..."
 const decisionBox = document.getElementById("decision");
@@ -24,6 +28,7 @@ const message = document.getElementById("message");
 const outButton = document.getElementById("out-btn");
 const notOutButton = document.getElementById("not-out-btn");
 const nextButton = document.getElementById("next-btn");
+const verdictBox = document.getElementById("verdict");
 
 let state = "ready";
 let ball = null;          // the current delivery, from physics.js
@@ -45,11 +50,14 @@ function describe(ball) {
 // the crease without bowling yet.
 function prepareBall() {
   cancelAnimationFrame(animationId);   // stop the old ball's animation, if any
+  stopReview();                        // and the old review
   ball = newDelivery();
   dust = makeDust(ball);
   renderBackground(ball);              // stadium + this ball's batter
   info.textContent = describe(ball);
   message.textContent = "";
+  message.className = "message";       // remove the right/wrong colour
+  verdictBox.hidden = true;
   decisionBox.classList.add("hidden"); // classList = the tag's CSS classes
   state = "ready";
   drawStill(ball);                     // render.js: the scene with no ball in it
@@ -93,9 +101,8 @@ function frame(now) {
     }
   }
 
-  // Keep animating until the player has decided AND the ball has stopped rolling
-  const ballStillMoving = lastT < ball.impact.t + PAD_SIM_TIME;
-  if (state !== "waiting" || ballStillMoving) {
+  // Keep the live picture going until the review takes over
+  if (state === "bowling" || state === "deciding" || state === "decided") {
     animationId = requestAnimationFrame(frame);
   }
 }
@@ -116,20 +123,64 @@ function startAppeal() {
 // choice is "OUT", "NOT OUT", or null if time ran out.
 function decide(choice) {
   if (state !== "deciding") return;    // ignore taps at any other time (or a double tap)
-  state = "waiting";
-  ball.decision = choice;              // kept for the review (Day 4) and the score (Day 5)
+  state = "decided";
+  ball.decision = choice;              // kept for the review and the score (Day 5)
   outButton.disabled = true;
   notOutButton.disabled = true;
   decisionBox.classList.add("hidden");
   if (choice === null) {
     message.textContent = "Time's up! No decision counts as wrong.";
   } else {
-    message.textContent = "You gave it " + choice + ". (Review coming on Day 4.)";
+    message.textContent = "You gave it " + choice + ".";
   }
+  // setTimeout(f, ms) = run f once, ms milliseconds from now (like time.sleep, but
+  // without freezing the page: the ball keeps rolling meanwhile)
+  const thisBall = ball;
+  setTimeout(function () {
+    if (ball === thisBall && state === "decided") startTheReview();
+  }, REVIEW_DELAY * 1000);
+}
+
+// ---------- 5. The review ----------
+function startTheReview() {
+  cancelAnimationFrame(animationId);   // stop the live picture
+  state = "reviewing";
+  message.textContent = "Decision reviewed: third umpire checking…";
+  startReview(ball, showVerdict);      // review.js; calls showVerdict when it's done
+}
+
+// The third umpire's three checks, then the final decision, then were you right?
+function showVerdict(result) {
+  state = "done";
+  ball.review = result;
+  ball.correct = ball.decision === result.decision;   // null (timed out) never matches
+
+  document.getElementById("v-pitching").textContent = capitalise(result.pitching);
+  document.getElementById("v-impact").textContent = capitalise(result.impact);
+  const w = result.wickets;
+  document.getElementById("v-wickets").textContent = w.hitting
+    ? "Hitting"
+    : capitalise(w.where) + " by " + (w.missBy * 100).toFixed(1) + " cm";
+  // Highlight the check that decided it (rule 1, 2 or 3)
+  ["v-pitching", "v-impact", "v-wickets"].forEach(function (id, i) {
+    document.getElementById(id).parentElement.classList.toggle("decides", i + 1 === result.rule);
+  });
+  document.getElementById("v-final").textContent = result.decision;
+  document.getElementById("v-reason").textContent = result.reason;
+  verdictBox.hidden = false;
+
+  const yours = ball.decision === null ? "No decision" : "You gave it " + ball.decision;
+  message.textContent = ball.correct ? "✓ " + yours + ". You were right!" : "✗ " + yours + ". Wrong.";
+  message.className = "message " + (ball.correct ? "right" : "wrong");
   nextButton.hidden = false;
 }
 
-// ---------- 5. Wire up the buttons, then start ----------
+// "outside leg" → "Outside leg"
+function capitalise(text) {
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+// ---------- 6. Wire up the buttons, then start ----------
 // "() => decide('OUT')" is a tiny unnamed function, like Python's lambda: decide("OUT")
 outButton.addEventListener("click", () => decide("OUT"));
 notOutButton.addEventListener("click", () => decide("NOT OUT"));
@@ -138,6 +189,11 @@ nextButton.addEventListener("click", nextBall);   // TEMPORARY: for testing only
 // If the window changes size (or a phone rotates), repaint at the new size
 window.addEventListener("resize", function () {
   resize();
+  if (state === "reviewing" || state === "done") {
+    paintReviewBackground(ball);         // review.js: no batter, zoomed in
+    drawReviewFrame();
+    return;
+  }
   renderBackground(ball);
   if (state === "ready") drawStill(ball);
   else drawFrame(ball, dust, lastT);

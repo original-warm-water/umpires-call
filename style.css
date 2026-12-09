@@ -60,17 +60,12 @@ canvas {
 }
 
 /* During the review the canvas becomes the stadium's giant screen (review.js
-   adds these classes): a soft blue light spills out round it. */
+   adds this class): a soft blue light spills out round it. */
 canvas.big-screen {
   background: #05070b;
   box-shadow: 0 0 0 1px #1d232c, 0 0 32px rgba(88, 166, 255, 0.16);
   transition: box-shadow 0.4s;   /* fade the glow in, rather than switching it on */
 }
-/* While the replay is playing, the pointer shows you can tap it to skip */
-canvas.skippable {
-  cursor: pointer;
-}
-
 .info {
   color: var(--muted);
   font-size: 0.9rem;

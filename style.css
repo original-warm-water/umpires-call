@@ -200,3 +200,7 @@ button:disabled {
   font-weight: 400;
   color: var(--muted);
 }
+
+/* Each check's result, coloured like the TV graphic: red makes it NOT OUT */
+.verdict-row .good { color: #3fb950; }
+.verdict-row .bad { color: #f85149; }

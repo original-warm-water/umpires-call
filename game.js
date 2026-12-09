@@ -161,10 +161,14 @@ function showVerdict(result) {
   document.getElementById("v-wickets").textContent = w.hitting
     ? "Hitting"
     : capitalise(w.where) + " by " + (w.missBy * 100).toFixed(1) + " cm";
-  // Highlight the check that decided it (rule 1, 2 or 3)
-  ["v-pitching", "v-impact", "v-wickets"].forEach(function (id, i) {
-    document.getElementById(id).parentElement.classList.toggle("decides", i + 1 === result.rule);
-  });
+  // Colour each check like the TV graphic (red = makes it NOT OUT), and
+  // highlight the one that decided it: rule 3 = wickets, 2 = impact, 1 = pitching
+  const ruleOf = { wickets: 3, impact: 2, pitching: 1 };
+  for (const c of drsChecks(result)) {          // review.js
+    const value = document.getElementById("v-" + c.key);
+    value.className = c.bad ? "bad" : "good";
+    value.parentElement.classList.toggle("decides", ruleOf[c.key] === result.rule);
+  }
   document.getElementById("v-final").textContent = result.decision;
   document.getElementById("v-reason").textContent = result.reason;
   verdictBox.hidden = false;

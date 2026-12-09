@@ -8,6 +8,8 @@
 //      predicted path (blue) on to the stumps
 //   3. The same path in a SIDE VIEW, which shows its HEIGHT
 //   4. The final OUT / NOT OUT
+// All the way through, a DRS panel in the top left shows your ORIGINAL
+// DECISION, then Wickets / Impact / Pitching in green or red as they're reached.
 // The decision itself comes from reviewBall() in physics.js. This file only draws.
 //
 // Uses: physics.js (ballAt, timeAtZ, reviewBall, sizes), render.js (project,
@@ -80,20 +82,81 @@ function drawReviewFrame() {
   // Math.min/max keep it between 0 and 1 (like numpy.clip).
   const progress = (start) => Math.min(Math.max((e - start) / REVIEW_DRAW, 0), 1);
 
+  const ball = review.ball;
   if (e < frontStart) {
     ctx.drawImage(review.snapshot, 0, 0, width, height);
-    drawBanner("DECISION REVIEWED", "Third umpire");
+    drawBanner("DECISION REVIEWED", "Third umpire", 0.4);
+    drawDrsPanel(ball, review.result, {});   // just the original decision
   } else if (e < sideStart) {
-    drawTrackingFront(review.ball, progress(frontStart));
-  } else if (e < REVIEW_LENGTH) {
-    drawTrackingSide(review.ball, progress(sideStart));
+    // Each check appears when the tracking reaches it, like on TV:
+    // pitching at the bounce, impact at the pad, wickets at the stumps
+    const p = progress(frontStart);
+    const zNow = zAtProgress(ball.releaseZ, p);
+    drawTrackingFront(ball, p);
+    drawDrsPanel(ball, review.result,
+      { pitching: zNow >= ball.pitchZ, impact: zNow >= ball.impact.z, wickets: p >= 1 });
   } else {
-    // Finished: stay on the view that shows WHY. Going over the top only shows
-    // in the side view; everything else (line, missing leg or off) in the front.
-    if (review.result.wickets.where === "going over") drawTrackingSide(review.ball, 1);
-    else drawTrackingFront(review.ball, 1);
-    drawBanner(review.result.decision, review.result.reason);
+    const all = { pitching: true, impact: true, wickets: true };
+    if (e < REVIEW_LENGTH) {
+      drawTrackingSide(ball, progress(sideStart));
+    } else if (review.result.wickets.where === "going over") {
+      // Finished: stay on the view that shows WHY. Going over the top only shows
+      // in the side view; everything else (line, missing leg or off) in the front.
+      drawTrackingSide(ball, 1);
+    } else {
+      drawTrackingFront(ball, 1);
+    }
+    drawDrsPanel(ball, review.result, all);
+    if (e >= REVIEW_LENGTH) drawBanner(review.result.decision, review.result.reason, 0.81);   // along the bottom edge, clear of the markers
   }
+}
+
+// ---------- 2b. The DRS panel, top left ----------
+// Like the TV graphic: the on-field umpire's ORIGINAL DECISION (yours), then
+// the three checks. Green = this check doesn't stop it being OUT.
+// Red = this check makes it NOT OUT (rules 1, 2 and 3 from CLAUDE.md).
+const DRS_GREEN = "#238636", DRS_RED = "#c93c37";
+
+// The three checks in TV order, top to bottom. game.js uses this too.
+function drsChecks(result) {
+  return [
+    { key: "wickets", label: "WICKETS",
+      value: result.wickets.hitting ? "HITTING" : "MISSING", bad: !result.wickets.hitting },
+    { key: "impact", label: "IMPACT",
+      value: result.impact.toUpperCase(), bad: result.impact === "outside off" },
+    { key: "pitching", label: "PITCHING",
+      value: result.pitching.toUpperCase(), bad: result.pitching === "outside leg" },
+  ];
+}
+
+// shown = which checks to fill in, e.g. { pitching: true }. The others get an empty box.
+function drawDrsPanel(ball, result, shown) {
+  const x = 10, labelW = 104, valueW = 86, rowH = 20, gap = 3;
+  let y = 10;
+  ctx.font = "bold 10px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+
+  function row(label, value, colour) {
+    ctx.fillStyle = "rgba(14, 17, 22, 0.88)";
+    ctx.fillRect(x, y, labelW, rowH);
+    ctx.fillStyle = colour;
+    ctx.fillRect(x + labelW, y, valueW, rowH);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#c9d1d9";
+    ctx.fillText(label, x + 7, y + rowH / 2);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(value, x + labelW + valueW / 2, y + rowH / 2);
+    y += rowH + gap;
+  }
+
+  row("ORIGINAL DECISION", ball.decision === null ? "NONE" : ball.decision, "#30363d");
+  y += 5;   // a small gap between your decision and the checks
+  for (const c of drsChecks(result)) {
+    if (shown[c.key]) row(c.label, c.value, c.bad ? DRS_RED : DRS_GREEN);
+    else row(c.label, "", "rgba(48, 54, 61, 0.6)");
+  }
+  ctx.textBaseline = "alphabetic";   // put it back as the rest of the drawing expects
 }
 
 // ---------- 3. The tracked path ----------
@@ -189,7 +252,7 @@ function drawTrackingFront(ball, progress) {
     drawRing(p.sx, p.sy, Math.max(BALL_RADIUS * 1.6 * p.size, 5), PREDICTED_COLOUR);
   }
   drawLabels(ball);       // LEG / OFF
-  drawCaption("BALL-TRACKING · UMPIRE'S VIEW");
+  drawCaption("UMPIRE'S VIEW");
 }
 
 // ---------- 5. Side view ----------
@@ -295,7 +358,7 @@ function drawTrackingSide(ball, progress) {
     drawRing(p.sx, p.sy, ringR, PREDICTED_COLOUR);
   }
 
-  drawCaption("BALL-TRACKING · SIDE VIEW");
+  drawCaption("SIDE VIEW");
 }
 
 // ---------- 6. Small drawing helpers ----------
@@ -318,23 +381,25 @@ function drawTag(text, x, y) {
   ctx.fillText(text, x, y);
 }
 
-// The view's name, top left, like a TV graphic
+// The view's name, top RIGHT (the DRS panel has the top left)
 function drawCaption(text) {
   ctx.font = "bold 11px system-ui, sans-serif";
   const w = ctx.measureText(text).width + 16;
+  const x = width - 10 - w;
   ctx.fillStyle = "rgba(14, 17, 22, 0.8)";
-  ctx.fillRect(10, 10, w, 22);
+  ctx.fillRect(x, 10, w, 22);
   ctx.fillStyle = "#3fb950";
-  ctx.fillRect(10, 10, 3, 22);
+  ctx.fillRect(x, 10, 3, 22);
   ctx.fillStyle = "#e6edf3";
   ctx.textAlign = "left";
-  ctx.fillText(text, 18, 25);
+  ctx.fillText(text, x + 8, 25);
 }
 
-// A dark band across the picture with a big word and a smaller line under it
-function drawBanner(big, small) {
-  const h = Math.max(height * 0.2, 70);
-  const y = height * 0.14;
+// A dark band across the picture with a big word and a smaller line under it.
+// top = how far down the picture it starts (0.4 = 40% of the way down)
+function drawBanner(big, small, top) {
+  const h = Math.max(height * 0.17, 64);
+  const y = height * top;
   ctx.fillStyle = "rgba(14, 17, 22, 0.88)";
   ctx.fillRect(0, y, width, h);
   ctx.fillStyle = "#3fb950";

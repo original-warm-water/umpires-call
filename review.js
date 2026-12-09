@@ -6,8 +6,10 @@
 //   2. Ball-tracking in the UMPIRE'S VIEW: the path is drawn down the pitch,
 //      with markers where it pitched and where it hit the pad, then the
 //      predicted path (blue) on to the stumps
-//   3. The same path in a SIDE VIEW, which shows its HEIGHT
-//   4. The final OUT / NOT OUT
+//   3. PITCHING from ABOVE: where it bounced, zooming in on the pitch mark next
+//      to the wicket-to-wicket zone, to confirm in line / outside off / outside leg
+//   4. The same path in a SIDE VIEW, which shows its HEIGHT
+//   5. The final OUT / NOT OUT
 // All the way through, a DRS panel in the top left shows your ORIGINAL
 // DECISION, then Wickets / Impact / Pitching in red or green as they're reached.
 // The decision itself comes from reviewBall() in physics.js. This file only draws.
@@ -22,7 +24,9 @@ const REVIEW_BANNER = 1.3;     // "DECISION REVIEWED"
 const REVIEW_DRAW = 2.6;       // drawing the path, in each view
 const REVIEW_HOLD_FRONT = 1.0; // pause on the finished umpire's view
 const REVIEW_HOLD_SIDE = 1.4;  // pause on the finished side view
-const REVIEW_LENGTH = REVIEW_BANNER + REVIEW_DRAW + REVIEW_HOLD_FRONT + REVIEW_DRAW + REVIEW_HOLD_SIDE;
+const REVIEW_TOP = 3.0;        // the pitching view from above: path, zoom in, hold
+const REVIEW_LENGTH = REVIEW_BANNER + REVIEW_DRAW + REVIEW_HOLD_FRONT + REVIEW_TOP
+                    + REVIEW_DRAW + REVIEW_HOLD_SIDE;
 
 const TRACK_COLOUR = "#f2efe6";       // the real path, up to the pad
 const PREDICTED_COLOUR = "#58a6ff";   // where it would have gone
@@ -107,7 +111,8 @@ function drawReviewFrame() {
 function drawReviewPicture() {
   const e = review.elapsed;
   const frontStart = REVIEW_BANNER;
-  const sideStart = frontStart + REVIEW_DRAW + REVIEW_HOLD_FRONT;
+  const topStart = frontStart + REVIEW_DRAW + REVIEW_HOLD_FRONT;
+  const sideStart = topStart + REVIEW_TOP;
   // How far through drawing the path: 0 = not started, 1 = all of it.
   // Math.min/max keep it between 0 and 1 (like numpy.clip).
   const progress = (start) => Math.min(Math.max((e - start) / REVIEW_DRAW, 0), 1);
@@ -117,7 +122,7 @@ function drawReviewPicture() {
     ctx.drawImage(review.snapshot, 0, 0, width, height);
     drawBanner("DECISION REVIEWED", "Third umpire", 0.4);
     drawDrsPanel(ball, review.result, {});   // just the original decision
-  } else if (e < sideStart) {
+  } else if (e < topStart) {
     // Each check appears when the tracking reaches it, like on TV:
     // pitching at the bounce, impact at the pad, wickets at the stumps
     const p = progress(frontStart);
@@ -125,13 +130,19 @@ function drawReviewPicture() {
     drawTrackingFront(ball, p);
     drawDrsPanel(ball, review.result,
       { pitching: zNow >= ball.pitchZ, impact: zNow >= ball.impact.z, wickets: p >= 1 });
+  } else if (e < sideStart) {
+    drawTrackingTop(ball, e - topStart);
+    drawDrsPanel(ball, review.result, { pitching: true, impact: true, wickets: true });
   } else {
     const all = { pitching: true, impact: true, wickets: true };
     if (e < REVIEW_LENGTH) {
       drawTrackingSide(ball, progress(sideStart));
+    } else if (review.result.rule === 1) {
+      // Finished: stay on the view that shows WHY. Pitched outside leg shows
+      // best from above; going over the top only in the side view; everything
+      // else (impact, missing leg or off) in the front.
+      drawTrackingTop(ball, REVIEW_TOP);
     } else if (review.result.wickets.where === "going over") {
-      // Finished: stay on the view that shows WHY. Going over the top only shows
-      // in the side view; everything else (line, missing leg or off) in the front.
       drawTrackingSide(ball, 1);
     } else {
       drawTrackingFront(ball, 1);
@@ -396,6 +407,148 @@ function drawTrackingSide(ball, progress) {
   }
 
   drawCaption("SIDE VIEW");
+}
+
+// ---------- 5b. Pitching, seen from above ----------
+// A camera straight above the pitch, looking down: the simplest view of all.
+// Sideways (x) stays sideways on the screen, and down the pitch (z) becomes UP
+// the screen, so the batter's end is at the top and left/right match the
+// umpire's view. No perspective, one scale k (pixels per metre) for both:
+//   screen x = centreX + (x - viewX) · k
+//   screen y = centreY - (z - viewZ) · k       (minus: screen y grows downwards)
+// So the ball's mark is a true-size circle, and the wicket-to-wicket zone a
+// strip exactly as wide as the stumps. If the circle touches the strip at all,
+// it pitched in line: you can see the rule, not just be told it.
+//
+// t = seconds since this view started. The path is drawn in the first 0.8 s
+// over the whole batter's half, then the camera zooms in on the mark.
+const TOP_DRAW = 0.8, TOP_ZOOM = 1.0;
+
+function topView(ball, t) {
+  // Start: 9 m of pitch in view. End: close on the mark, with the zone in view too.
+  const wide = { x: 0, z: 16.3, k: height / 9 };
+  const close = { x: ball.pitchX / 2, z: ball.pitchZ, k: width / Math.max(Math.abs(ball.pitchX) + 0.9, 1.3) };
+  let f = Math.min(Math.max((t - TOP_DRAW) / TOP_ZOOM, 0), 1);
+  f = f * f * (3 - 2 * f);        // "smoothstep": starts and stops gently
+  // Zooming: blend the scale on a log scale, so it feels steady rather than
+  // rushing at the end (k grows by the same FACTOR each moment)
+  const k = wide.k * Math.pow(close.k / wide.k, f);
+  return { x: wide.x + (close.x - wide.x) * f, z: wide.z + (close.z - wide.z) * f, k, zoomed: f };
+}
+
+function drawTrackingTop(ball, t) {
+  const v = topView(ball, t);
+  const cx = width / 2, cy = height * 0.45;
+  const toScreen = (x, z) => ({ sx: cx + (x - v.x) * v.k, sy: cy - (z - v.z) * v.k });
+  const leg = ball.rightHanded ? -1 : 1;   // which way is the leg side (as in physics.js)
+
+  // Draw in METRES: a canvas transform does the sum above for us.
+  // translate + scale(k, -k) = move the centre, magnify, and flip up/down.
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(v.k, -v.k);
+  ctx.translate(-v.x, -v.z);
+
+  // The grass and the pitch: the same top-down textures render.js lays onto
+  // the ground in the umpire's view, laid flat this time
+  ctx.fillStyle = "#3f7a3a";
+  ctx.fillRect(-20, -5, 40, 40);
+  ctx.drawImage(grassTexture, GRASS_TEX.x1, GRASS_TEX.z1, GRASS_TEX.x2 - GRASS_TEX.x1, GRASS_TEX.z2 - GRASS_TEX.z1);
+  ctx.drawImage(pitchTexture, PITCH_TEX.x1, PITCH_TEX.z1, PITCH_TEX.x2 - PITCH_TEX.x1, PITCH_TEX.z2 - PITCH_TEX.z1);
+
+  // Crease markings at the batter's end
+  ctx.fillStyle = "#f8f8f4";
+  const L = LINE_WIDTH, popping = PITCH_LENGTH - CREASE_GAP;
+  ctx.fillRect(-RETURN_CREASE_X, PITCH_LENGTH - L / 2, 2 * RETURN_CREASE_X, L);   // bowling crease
+  ctx.fillRect(-POPPING_HALF, popping - L / 2, 2 * POPPING_HALF, L);               // popping crease
+  for (const x of [-RETURN_CREASE_X, RETURN_CREASE_X]) ctx.fillRect(x - L / 2, popping, L, 2 * CREASE_GAP);
+  for (const x of [-WIDE_LINE_X, WIDE_LINE_X]) ctx.fillRect(x - L / 2, popping, L, CREASE_GAP);
+
+  // The stumps from above: three round tops and the bails across them
+  ctx.fillStyle = "#9c784c";
+  ctx.fillRect(-STUMP_SPACING - 0.012, PITCH_LENGTH - 0.006, 2 * STUMP_SPACING + 0.024, 0.012);
+  ctx.fillStyle = "#d9bd8f";
+  for (const x of [-STUMP_SPACING, 0, STUMP_SPACING]) {
+    ctx.beginPath();
+    ctx.arc(x, PITCH_LENGTH, STUMP_THICKNESS / 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // The path from above: x against z, as wide as the ball. Real up to the pad,
+  // predicted (blue) after it. Drawn down the pitch in the first TOP_DRAW seconds.
+  const p = Math.min(t / TOP_DRAW, 1);
+  const zFrom = SIDE_Z1 - 2;
+  const zNow = zFrom + (PITCH_LENGTH - zFrom) * p;
+  const points = trackedPoints(ball, zFrom, zNow);
+  // One smooth line for each part (see-through pieces drawn one by one would
+  // overlap at the joins and look beaded)
+  const real = points.filter(q => q.z <= ball.impact.z + 0.001);
+  const predicted = points.filter(q => q.z >= ball.impact.z - 0.001);
+  ctx.lineWidth = Math.max(BALL_RADIUS * 2, 5 / v.k);   // the ball's width, but at least 5 px
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+  for (const [list, colour] of [[real, "rgba(242, 239, 230, 0.6)"], [predicted, "rgba(88, 166, 255, 0.6)"]]) {
+    if (list.length < 2) continue;
+    ctx.strokeStyle = colour;
+    ctx.beginPath();
+    ctx.moveTo(list[0].x, list[0].z);
+    for (const q of list) ctx.lineTo(q.x, q.z);
+    ctx.stroke();
+  }
+
+  // The wicket-to-wicket zone, on top of the path: a see-through strip as
+  // wide as the stumps, with crisp edges
+  ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
+  ctx.fillRect(-WICKET_HALF_WIDTH, 0, 2 * WICKET_HALF_WIDTH, PITCH_LENGTH);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+  const edge = 1.5 / v.k;           // 1.5 pixels, in metres
+  for (const x of [-WICKET_HALF_WIDTH, WICKET_HALF_WIDTH]) ctx.fillRect(x - edge / 2, 0, edge, PITCH_LENGTH);
+
+  // The pitch mark: the ball's true size, red or green like the DRS panel
+  // (green = pitched outside leg, which makes it NOT OUT)
+  const pitching = review.result.pitching;
+  const markColour = pitching === "outside leg" ? DRS_GREEN : DRS_RED;
+  const bounced = zNow >= ball.pitchZ;
+  if (bounced) {
+    ctx.fillStyle = markColour;
+    ctx.beginPath();
+    ctx.arc(ball.pitchX, ball.pitchZ, BALL_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2 / v.k;
+    ctx.stroke();
+  }
+  ctx.restore();   // back to pixels for the text
+
+  // The three zones, named along the bottom of the picture: the one it pitched
+  // in lit up. They fade in near the end of the zoom (in the wide shot they'd overlap).
+  ctx.globalAlpha = Math.min(Math.max((v.zoomed - 0.6) / 0.4, 0), 1);
+  const zones = [
+    { name: "OUTSIDE LEG", x: leg * (WICKET_HALF_WIDTH + 0.45) },
+    { name: "IN LINE", x: 0 },
+    { name: "OUTSIDE OFF", x: -leg * (WICKET_HALF_WIDTH + 0.45) },
+  ];
+  ctx.font = "bold 11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  for (const zone of zones) {
+    const sx = toScreen(zone.x, 0).sx;
+    if (sx < 40 || sx > width - 40) continue;   // off the picture
+    const lit = bounced && zone.name.toLowerCase() === pitching;
+    const w = ctx.measureText(zone.name).width + 14;
+    const y = height * 0.74;
+    ctx.fillStyle = lit ? markColour : "rgba(14, 17, 22, 0.75)";
+    ctx.fillRect(sx - w / 2, y - 14, w, 20);
+    ctx.fillStyle = lit ? "#ffffff" : "#8b949e";
+    ctx.fillText(zone.name, sx, y);
+  }
+  ctx.globalAlpha = 1;
+
+  if (bounced) {
+    const m = toScreen(ball.pitchX, ball.pitchZ);
+    drawTag("PITCHED " + pitching.toUpperCase(), m.sx, m.sy + Math.max(BALL_RADIUS * v.k, 4) + 16);
+  }
+  drawLabels(ball);       // LEG / OFF in the bottom corners, as in the umpire's view
+  drawCaption("PITCHING: FROM ABOVE");
 }
 
 // ---------- 6. Small drawing helpers ----------
